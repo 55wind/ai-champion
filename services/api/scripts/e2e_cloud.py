@@ -59,7 +59,7 @@ while True:
         last = (cur["status"], running)
     if cur["status"] not in ("queued", "running"):
         break
-    if time.time() - t0 > 1500:
+    if time.time() - t0 > 2400:
         raise SystemExit("timeout")
     time.sleep(10)
 

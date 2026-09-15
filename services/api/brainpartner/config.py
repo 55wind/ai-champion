@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     model_critic: str = "gemini-3.5-flash"  # 판단 모델과 다른 세대·계열
     model_search_grounding: str = "gemini-3.5-flash-lite"
     model_embedding: str = "gemini-embedding-2"
+    model_fallback: str = "gemini-2.5-flash"
+    llm_max_output_tokens: int = 16384
     llm_max_concurrency: int = 4
     grounding_max_concurrency: int = 2
     grounding_queries_per_source: int = 2

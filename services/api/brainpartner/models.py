@@ -85,12 +85,13 @@ class AssessmentCreate(Strict):
 
 
 class IdeaSpec(Strict):
-    problem: str = ""
-    mechanism: str = ""
-    technology: list[str] = []
-    users: list[str] = []
-    claims: list[str] = []
-    missing_or_ambiguous: list[str] = []
+    # 길이 제약은 LLM 구조화 출력 스키마에도 그대로 전달되어 반복 생성을 억제한다.
+    problem: str = Field(default="", max_length=2000)
+    mechanism: str = Field(default="", max_length=2000)
+    technology: list[str] = Field(default_factory=list, max_length=15)
+    users: list[str] = Field(default_factory=list, max_length=10)
+    claims: list[str] = Field(default_factory=list, max_length=10)
+    missing_or_ambiguous: list[str] = Field(default_factory=list, max_length=10)
 
 
 class RubricCriterion(Strict):
@@ -103,9 +104,9 @@ class RubricSpec(Strict):
     source_id: str = ""
     contest_title: str = ""
     has_official_weights: bool = False
-    criteria: list[RubricCriterion] = []
-    submission_requirements: list[str] = []
-    eligibility: list[str] = []
+    criteria: list[RubricCriterion] = Field(default_factory=list, max_length=20)
+    submission_requirements: list[str] = Field(default_factory=list, max_length=20)
+    eligibility: list[str] = Field(default_factory=list, max_length=20)
 
 
 class QueryPlan(Strict):

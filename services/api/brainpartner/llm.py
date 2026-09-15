@@ -108,9 +108,11 @@ class GeminiLLM:
     def generate(self, role: Role, system: str, prompt: str, schema: type[T], payload: dict) -> T:
         from google.genai import types
 
-        model = self.model_for(role)
+        primary = self.model_for(role)
+        # 퇴화 출력(반복 생성으로 잘린 JSON)에 대비해 두 번째 시도는 다른 모델로 폴백한다.
+        models = [primary, self.settings.model_fallback if self.settings.model_fallback != primary else primary]
         last_err: Exception | None = None
-        for attempt in range(2):
+        for attempt, model in enumerate(models):
             resp = self._call(lambda: self.client.models.generate_content(
                 model=model,
                 contents=prompt,
@@ -119,6 +121,7 @@ class GeminiLLM:
                     response_mime_type="application/json",
                     response_json_schema=schema.model_json_schema(),
                     temperature=0.2 if role != "critic" else 0.4,
+                    max_output_tokens=self.settings.llm_max_output_tokens,
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
             ))
@@ -127,8 +130,8 @@ class GeminiLLM:
                 return schema.model_validate(json.loads(text))
             except (json.JSONDecodeError, ValidationError) as e:
                 last_err = e
-                log.warning("schema validation failed (role=%s attempt=%d)", role, attempt)
-        raise LLMError(f"구조화 출력 검증 실패: {last_err}")
+                log.warning("schema validation failed (role=%s model=%s attempt=%d len=%d)", role, model, attempt, len(text))
+        raise LLMError(f"구조화 출력 검증 실패: {str(last_err)[:200]}")
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         from google.genai import types
