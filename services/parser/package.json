@@ -1,0 +1,16 @@
+{
+  "name": "brainpartner-parser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BrainPartner Cloud Run Document Parser (KORDOC, HWP/HWPX/HWPML)",
+  "type": "module",
+  "main": "main.mjs",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test test/parse.test.mjs"
+  },
+  "dependencies": {
+    "kordoc": "4.13.1"
+  }
+}

@@ -88,16 +88,13 @@ class DocumentParser:
     def _kordoc(self, data: bytes, filename: str) -> DocumentSpec:
         if not self.settings.parser_url:
             raise ParseFailed("한글 문서 파서가 구성되지 않았습니다. PDF로 변환해 다시 업로드해 주세요.")
-        headers = {}
+        from urllib.parse import quote
+
+        headers = {"Content-Type": "application/octet-stream", "X-Filename": quote(filename)}
         token = self._id_token(self.settings.parser_url)
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        r = httpx.post(
-            f"{self.settings.parser_url.rstrip('/')}/parse",
-            files={"file": (filename, data, "application/octet-stream")},
-            headers=headers,
-            timeout=120,
-        )
+        r = httpx.post(f"{self.settings.parser_url.rstrip('/')}/parse", content=data, headers=headers, timeout=120)
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         if r.status_code != 200 or not body.get("success"):
             reason = body.get("error") or f"HTTP {r.status_code}"
