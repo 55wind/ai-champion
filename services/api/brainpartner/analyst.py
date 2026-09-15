@@ -147,7 +147,10 @@ class Analyst:
     def structure_rubric(self, source_id: str, contest_text: str) -> RubricSpec:
         prompt = (
             "공모전 요강에서 공모전명, 심사항목, 공식 배점, 제출물, 참가 자격을 추출하라. "
-            "각 심사항목의 quoted_text는 요강 원문 문구를 그대로 옮겨라. "
+            "criteria에는 심사위원이 실제로 채점하는 **가장 세부적인 평가항목**을 하나씩 넣어라. "
+            "'사전심사', '본심사', '1차 서면', '2차 발표'처럼 심사 단계나 대분류만 항목으로 만들지 말고, 단계가 있으면 "
+            "name을 '단계 - 세부항목' 형식으로 써라(예: '사전심사 - 아이디어의 창의성'). 요강 표의 각 행이 하나의 항목이다. "
+            "각 심사항목의 quoted_text는 그 항목을 설명하는 요강 원문 문구를 그대로 옮겨라. "
             "요강에 배점이 명시되지 않았다면 weight를 null로 두고 has_official_weights=false로 하라. "
             "유사 공모전 배점을 추정하지 마라.\n\n" + untrusted("contest_document", contest_text, 60000)
         )
