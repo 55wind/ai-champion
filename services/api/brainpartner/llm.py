@@ -174,6 +174,12 @@ class GeminiLLM:
         ), sem=self._search_sem)
         usage.track_llm_response(self.settings.model_search_grounding, resp)
         usage.track("grounding_queries")
+        # Gemini 3 계열은 모델이 실행한 검색어 수 기준으로 과금된다.
+        n_queries = sum(
+            len(getattr(c.grounding_metadata, "web_search_queries", None) or [])
+            for c in (resp.candidates or []) if c.grounding_metadata
+        )
+        usage.track("grounding_search_queries", n_queries)
         return self._grounding_results(resp)
 
     def read_url(self, url: str, instruction: str) -> tuple[str, list[str]]:

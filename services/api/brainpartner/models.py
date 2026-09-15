@@ -246,6 +246,7 @@ class UsageStats(Strict):
 
     models: dict[str, ModelUsage] = {}
     grounding_queries: int = 0  # Google 검색 그라운딩 요청 수
+    grounding_search_queries: int = 0  # 모델이 실행한 검색어 수(Gemini 3 과금 단위)
     url_context_calls: int = 0
     embedding_calls: int = 0
     embedding_chars: int = 0
