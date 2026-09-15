@@ -14,6 +14,7 @@ from typing import Callable
 
 from .analyst import Analyst, AxisJudgmentOut, CriterionOut
 from .config import Settings
+from .contest import ContestAnalyzer
 from .disagreement import measure
 from .documents import DocumentParser, ParseFailed
 from .history import HistoryRepository
@@ -22,7 +23,10 @@ from .models import (
     Assessment,
     AssessmentStatus,
     AuditEntry,
+    ContestSource,
     CriterionEvaluation,
+    JudgeProfile,
+    JudgeReview,
     Evidence,
     IdeaSpec,
     ImprovementItem,
@@ -77,6 +81,7 @@ class Pipeline:
         self.llm = llm
         self.analyst = Analyst(llm)
         self.parser = parser or DocumentParser(settings)
+        self.contest_analyzer = ContestAnalyzer(self.parser, llm, self.analyst)
         self.providers_factory = providers_factory or (lambda scope: build_providers(settings, llm, scope))
 
     # ---------- 실행 제어 ----------
@@ -160,14 +165,23 @@ class Pipeline:
             try:
                 if req.contest.file:
                     data = self.storage.read(req.contest.file, a.tenant_id)
-                    spec = self.parser.parse_bytes(data, req.contest.file.rsplit("/", 1)[-1])
+                    name = req.contest.file.rsplit("/", 1)[-1]
+                    spec = self.parser.parse_bytes(data, name)
                     docs["contest_source"] = req.contest.file
+                    docs["contest_text"] = spec.markdown[:120000]
+                    docs["contest_sources"] = [ContestSource(url=req.contest.file, kind="upload", title=name, parser=spec.parser).model_dump()]
+                    docs["warnings"] += spec.warnings
+                    self._audit(a, "validate", "contest_parsed", spec.parser)
                 else:
-                    spec = self.parser.parse_url(str(req.contest.url))
+                    # 공모전 사이트를 분석해 본문·첨부에서 요강을 찾는다.
+                    found = self.contest_analyzer.analyze_url(str(req.contest.url))
                     docs["contest_source"] = str(req.contest.url)
-                docs["contest_text"] = spec.markdown[:120000]
-                docs["warnings"] += spec.warnings
-                self._audit(a, "validate", "contest_parsed", spec.parser)
+                    docs["contest_text"] = found.markdown[:120000]
+                    docs["contest_sources"] = [s.model_dump() for s in found.sources]
+                    docs["contest_model_extracted"] = found.model_extracted
+                    docs["warnings"] += found.warnings
+                    self._audit(a, "validate", "contest_site_analyzed",
+                                ", ".join(f"{s.kind}:{s.status}" for s in found.sources))
             except (ParseFailed, PermissionError, ValueError) as e:
                 a.uncertainty_notes.append(f"공모전 요강을 해석하지 못해 모의 평가를 수행하지 않았습니다: {e}")
                 self._audit(a, "validate", "contest_failed", type(e).__name__)
@@ -203,6 +217,8 @@ class Pipeline:
                     rubric.has_official_weights = False
                     for c in rubric.criteria:
                         c.weight = None
+                rubric.sources = [ContestSource.model_validate(s) for s in docs.get("contest_sources", [])]
+                rubric.quotes_verified_against_original = not docs.get("contest_model_extracted", False)
                 a.rubric_spec = rubric
                 if not rubric.criteria:
                     a.uncertainty_notes.append("요강에서 심사항목을 찾지 못했습니다. 모의 평가는 생략됩니다.")
@@ -348,14 +364,90 @@ class Pipeline:
         with ThreadPoolExecutor(max_workers=4) as ex:
             fj = ex.submit(self.analyst.judge_axes, "judge", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
             fc = ex.submit(self.analyst.judge_axes, "critic", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
-            rj = ex.submit(self.analyst.evaluate_rubric, "judge", a.idea_spec, rubric, evidence, team, a.request.idea.description) if rubric else None
-            rc = ex.submit(self.analyst.evaluate_rubric, "critic", a.idea_spec, rubric, evidence, team, a.request.idea.description) if rubric else None
+            reviews = self._panel_reviews(a, evidence, dispute_notes) if rubric else []
+            by_seat = {"A": [], "B": []}
+            for r in reviews:
+                by_seat[r["seat"]].append({
+                    "criterion": r["criterion"], "label": r["label"], "score": r["score"],
+                    "deductions": r["deductions"], "missing_evidence": r["missing_evidence"],
+                })
             return {
                 "judge": [j.model_dump() for j in fj.result().judgments],
                 "critic": [j.model_dump() for j in fc.result().judgments],
-                "rubric_judge": [r.model_dump() for r in rj.result().items] if rj else [],
-                "rubric_critic": [r.model_dump() for r in rc.result().items] if rc else [],
+                "rubric_judge": by_seat["A"],
+                "rubric_critic": by_seat["B"],
+                "rubric_reviews": reviews,
             }
+
+    # ---------- 심사위원 패널 ----------
+
+    def _ensure_panel(self, a: Assessment) -> list[JudgeProfile]:
+        """심사항목마다 요강 문구에 근거한 심사위원 A·B를 만든다. 산출물로 저장해 재평가 때 재사용한다."""
+        assert a.rubric_spec
+        if a.judge_panel:
+            return a.judge_panel
+        saved = self.store.get_artifact(a.assessment_id, "judge_panel")
+        if saved is not None:
+            a.judge_panel = [JudgeProfile.model_validate(j) for j in saved["judges"]]
+            return a.judge_panel
+        docs = self.store.get_artifact(a.assessment_id, "documents") or {}
+        out = self.analyst.build_judge_panel(a.rubric_spec, docs.get("contest_text", ""))
+        generated = {(j.criterion, j.seat): j for j in out.judges}
+        panel: list[JudgeProfile] = []
+        for i, crit in enumerate(a.rubric_spec.criteria):
+            for seat in ("A", "B"):
+                g = generated.get((crit.name, seat))
+                if g is None:
+                    # 모델이 빠뜨린 자리는 요강 문구만으로 기본 심사위원을 채운다(항목 누락 방지).
+                    self._audit(a, "evaluate", "judge_persona_defaulted", f"{crit.name}/{seat}")
+                panel.append(JudgeProfile(
+                    judge_id=f"J{i + 1}{seat}",
+                    criterion=crit.name,
+                    seat=seat,
+                    name=g.name if g else f"심사위원 {seat} · {crit.name}",
+                    expertise=g.expertise if g else f"'{crit.name}' 심사",
+                    perspective=g.perspective if g else ("요강 문구 충족 여부를 직접 판단" if seat == "A" else "근거의 충분성을 엄격하게 검토"),
+                    focus_points=list(g.focus_points) if g else ([crit.quoted_text] if crit.quoted_text else []),
+                    model=self.llm.model_for("judge" if seat == "A" else "critic"),
+                ))
+        a.judge_panel = panel
+        self.store.put_artifact(a.assessment_id, "judge_panel", {"judges": [p.model_dump() for p in panel]})
+        self._audit(a, "evaluate", "judge_panel_created", f"judges={len(panel)}")
+        return panel
+
+    def _panel_reviews(self, a: Assessment, evidence: list[dict], dispute_notes: str) -> list[dict]:
+        assert a.rubric_spec and a.idea_spec
+        panel = self._ensure_panel(a)
+        criteria = {c.name: c.model_dump() for c in a.rubric_spec.criteria}
+        team = a.request.idea.team_context or ""
+
+        def one(judge: JudgeProfile) -> dict:
+            crit = criteria[judge.criterion]
+            try:
+                r = self.analyst.review_criterion(
+                    judge.seat, judge.model_dump(), crit, a.idea_spec, evidence, team,
+                    a.request.idea.description, dispute_notes,
+                )
+                weight = crit.get("weight")
+                score = r.score if (weight and r.score is not None) else None
+                return {
+                    "judge_id": judge.judge_id, "seat": judge.seat, "criterion": judge.criterion,
+                    "label": r.label, "score": max(0.0, min(float(weight), score)) if score is not None else None,
+                    "rationale": r.rationale, "deductions": r.deductions,
+                    "missing_evidence": r.missing_evidence, "evidence_keys": r.evidence_keys,
+                }
+            except Exception as e:
+                # 한 심사위원의 실패가 전체 심사를 막지 않도록 판단 불가로 기록한다.
+                log.warning("judge review failed: %s", type(e).__name__)
+                return {
+                    "judge_id": judge.judge_id, "seat": judge.seat, "criterion": judge.criterion,
+                    "label": "insufficient_evidence", "score": None,
+                    "rationale": f"심사위원 응답을 받지 못했습니다({type(e).__name__}).",
+                    "deductions": [], "missing_evidence": [], "evidence_keys": [],
+                }
+
+        with ThreadPoolExecutor(max_workers=max(1, self.settings.llm_max_concurrency)) as ex:
+            return list(ex.map(one, panel))
 
     def _evaluate(self, a: Assessment) -> None:
         if not self.store.claim_step(a.assessment_id, "evaluate"):
@@ -464,6 +556,7 @@ class Pipeline:
     def _merge_rubric(self, a: Assessment, evals: dict, conflicts: list[dict]) -> list[CriterionEvaluation]:
         if not a.rubric_spec or not a.rubric_spec.criteria:
             return []
+        _, key_to_id = self._evidence_payload(a)
         conflict_names = {c["axis"] for c in conflicts if c["kind"] == "criterion"}
         rj = {x["criterion"]: CriterionOut.model_validate(x) for x in evals.get("rubric_judge", [])}
         rc = {x["criterion"]: CriterionOut.model_validate(x) for x in evals.get("rubric_critic", [])}
@@ -486,11 +579,19 @@ class Pipeline:
                 # 평가자 스스로 상충·판단 불가로 본 항목은 점수를 내지 않는다(§7.3).
                 scorable = label in ("confirmed", "possible")
                 score = round(sum(valid) / len(valid), 1) if (valid and crit.weight and scorable) else None
+            reviews = [
+                JudgeReview(
+                    judge_id=r["judge_id"], seat=r["seat"], label=r["label"], score=r["score"],
+                    rationale=r["rationale"], deductions=r["deductions"], missing_evidence=r["missing_evidence"],
+                    evidence_ids=[key_to_id[k] for k in r.get("evidence_keys", []) if k in key_to_id],
+                )
+                for r in evals.get("rubric_reviews", []) if r["criterion"] == crit.name
+            ]
             out.append(CriterionEvaluation(
                 criterion=crit.name, weight=crit.weight, score=score, label=label,
                 deductions=_uniq((j.deductions if j else []) + (c.deductions if c else [])),
                 missing_evidence=_uniq((j.missing_evidence if j else []) + (c.missing_evidence if c else [])),
-                quoted_text=crit.quoted_text, evaluator_scores=scores,
+                quoted_text=crit.quoted_text, evaluator_scores=scores, reviews=reviews,
             ))
         return out
 

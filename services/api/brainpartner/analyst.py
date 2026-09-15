@@ -72,8 +72,32 @@ class CriterionOut(BaseModel):
     missing_evidence: list[str] = []
 
 
-class RubricEvalOut(BaseModel):
-    items: list[CriterionOut] = []
+class ContestDocumentChoiceOut(BaseModel):
+    page_has_rubric: bool = Field(description="페이지 본문 자체에 심사기준·배점이 있으면 true")
+    attachment_indices: list[int] = Field(default_factory=list, max_length=3, description="요강·공고문일 가능성이 높은 링크 번호")
+    reason: str = Field(default="", max_length=300)
+
+
+class JudgePersonaOut(BaseModel):
+    criterion: str
+    seat: Literal["A", "B"]
+    name: str = Field(max_length=60, description="예: '심사위원 A · 임베디드 제품화 전문가'")
+    expertise: str = Field(max_length=200)
+    perspective: str = Field(max_length=300, description="이 심사항목을 볼 때의 관점")
+    focus_points: list[str] = Field(default_factory=list, max_length=5, description="요강 문구에서 도출한 확인 포인트")
+
+
+class JudgePanelOut(BaseModel):
+    judges: list[JudgePersonaOut] = Field(default_factory=list, max_length=40)
+
+
+class JudgeReviewOut(BaseModel):
+    label: Label
+    score: float | None = Field(default=None, description="공식 배점이 있을 때만 0~배점")
+    rationale: str = Field(default="", max_length=1200)
+    deductions: list[str] = Field(default_factory=list, max_length=6)
+    missing_evidence: list[str] = Field(default_factory=list, max_length=6)
+    evidence_keys: list[str] = Field(default_factory=list, max_length=8)
 
 
 class ImprovementOut(BaseModel):
@@ -181,24 +205,57 @@ class Analyst:
              "rubric": rubric.model_dump() if rubric else None, "evaluator": evaluator},
         )
 
-    def evaluate_rubric(
-        self, evaluator: Literal["judge", "critic"], idea: IdeaSpec, rubric: RubricSpec,
-        evidence: list[dict], team_context: str, description: str,
-    ) -> RubricEvalOut:
+    def choose_contest_documents(self, page_title: str, page_text: str, links: list[dict]) -> ContestDocumentChoiceOut:
+        link_lines = "\n".join(f"[{l['index']}] {l['text'] or '(텍스트 없음)'} {('.' + l['file_type']) if l['file_type'] else ''}" for l in links)
         prompt = (
-            ("너는 공모전 심사위원이다. " if evaluator == "judge" else "너는 엄격한 비판적 심사위원이다. ")
-            + "공식 심사항목마다 아이디어를 평가하라. 공식 배점(weight)이 있는 항목만 0~weight 점수를 매기고, "
-            "배점이 없으면 score=null로 충족 여부 라벨만 판단하라. deductions에는 감점 근거를, missing_evidence에는 "
-            "평가에 필요한데 제출 자료에 없는 증빙을 적어라. 수상 확률을 말하지 마라. 해결책을 새로 제안하지 마라.\n\n"
-            f"요강 구조: {rubric.model_dump_json()}\n아이디어 구조: {idea.model_dump_json()}\n"
-            f"유사 사례 근거: {json.dumps(evidence, ensure_ascii=False)}\n\n"
-            + untrusted("idea_description", description)
-            + ("\n\n" + untrusted("team_context", team_context) if team_context else "")
+            "공모전 안내 페이지다. 심사기준·심사항목·배점이 적힌 곳을 찾아라. 페이지 본문에 있으면 page_has_rubric=true, "
+            "첨부 공고문·요강 파일에 있을 가능성이 높으면 그 링크 번호를 attachment_indices에 최대 3개 넣어라. "
+            "신청서·동의서 양식처럼 심사기준과 무관한 파일은 고르지 마라. 번호 목록에 없는 번호는 쓰지 마라.\n\n"
+            f"페이지 제목: {page_title}\n\n링크 후보:\n{link_lines or '(없음)'}\n\n" + untrusted("contest_page", page_text, 20000)
         )
         return self.llm.generate(
-            evaluator, BASE_SYSTEM, prompt, RubricEvalOut,
-            {"idea": idea.model_dump(), "rubric": rubric.model_dump(), "evidence": evidence,
-             "team_context": team_context, "evaluator": evaluator},
+            "structure", BASE_SYSTEM, prompt, ContestDocumentChoiceOut,
+            {"page_text": page_text, "links": links},
+        )
+
+    def build_judge_panel(self, rubric: RubricSpec, contest_excerpt: str) -> JudgePanelOut:
+        prompt = (
+            "공모전 요강의 심사항목마다 서로 관점이 다른 심사위원 2명(seat A, seat B)을 설계하라. "
+            "각 심사위원의 전문 분야·관점·확인 포인트는 반드시 해당 심사항목의 요강 문구와 공모전 성격에서 도출하라. "
+            "요강에 없는 심사항목을 만들지 말고, criterion에는 주어진 항목명을 그대로 써라. "
+            "A는 그 항목을 가장 직접적으로 판단할 실무·도메인 전문가, B는 같은 항목을 다른 각도(사업성·사용자·기술 검증 등)에서 엄격하게 보는 심사위원으로 한다. "
+            "실존 인물을 흉내 내지 마라.\n\n"
+            f"공모전: {rubric.contest_title}\n심사항목(JSON): {json.dumps([c.model_dump() for c in rubric.criteria], ensure_ascii=False)}\n\n"
+            + untrusted("contest_document", contest_excerpt, 15000)
+        )
+        return self.llm.generate(
+            "structure", BASE_SYSTEM, prompt, JudgePanelOut,
+            {"rubric": rubric.model_dump()},
+        )
+
+    def review_criterion(
+        self, seat: Literal["A", "B"], judge: dict, criterion: dict, idea: IdeaSpec, evidence: list[dict],
+        team_context: str, description: str, dispute_notes: str = "",
+    ) -> JudgeReviewOut:
+        weight = criterion.get("weight")
+        prompt = (
+            f"너는 '{judge['name']}'이다. 전문 분야: {judge['expertise']}. 관점: {judge['perspective']}.\n"
+            f"너는 오직 심사항목 '{criterion['name']}'만 심사한다. 다른 심사위원의 의견은 볼 수 없다.\n"
+            f"요강 원문: \"{criterion.get('quoted_text') or '(원문 인용 없음)'}\"\n"
+            f"확인 포인트: {json.dumps(judge.get('focus_points', []), ensure_ascii=False)}\n"
+            + (f"공식 배점: {weight}점. 0~{weight} 사이 점수를 매겨라.\n" if weight else "공식 배점이 없다. score는 null로 두고 충족 여부 라벨만 판단하라.\n")
+            + "감점 근거(deductions)는 제출된 아이디어의 구체적인 부족을 쓰고, 증거 부족(missing_evidence)은 판단에 필요한데 없는 자료를 써라. "
+            "유사 사례를 근거로 삼을 때는 evidence_key만 쓰라. 새로운 해결책·기능을 제안하지 말고, 수상 가능성을 말하지 마라. "
+            "근거가 부족해 판단할 수 없으면 insufficient_evidence로 답하라.\n\n"
+            f"아이디어 구조: {idea.model_dump_json()}\n유사 사례 근거: {json.dumps(evidence, ensure_ascii=False)}\n\n"
+            + untrusted("idea_description", description)
+            + ("\n\n" + untrusted("team_context", team_context) if team_context else "")
+            + (f"\n\n이전 심사에서 제기된 쟁점(참고): {dispute_notes}" if dispute_notes else "")
+        )
+        return self.llm.generate(
+            "judge" if seat == "A" else "critic", BASE_SYSTEM, prompt, JudgeReviewOut,
+            {"seat": seat, "judge": judge, "criterion": criterion, "idea": idea.model_dump(),
+             "evidence": evidence, "team_context": team_context},
         )
 
     def analyze_disputes(self, idea: IdeaSpec, conflicts: list[dict]) -> DisputeOut:

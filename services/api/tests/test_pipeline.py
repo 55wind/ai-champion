@@ -134,21 +134,112 @@ def test_rubric_with_weights_scores_within_bounds(tmp_path):
     assert [r.criterion for r in out.rubric_evaluation] == ["창의성", "실현가능성", "사회적가치"]
     for r in out.rubric_evaluation:
         assert r.score is not None and 0 <= r.score <= r.weight
+        # 심사항목마다 심사위원 A·B가 독립적으로 심사한다
+        assert sorted(rv.seat for rv in r.reviews) == ["A", "B"]
+        assert all(rv.rationale for rv in r.reviews)
+    assert len(out.judge_panel) == 6
+    assert {j.criterion for j in out.judge_panel} == {"창의성", "실현가능성", "사회적가치"}
+    assert out.rubric_spec.sources[0].kind == "upload"
+
+
+def _docx_bytes(lines):
+    import io
+
+    import docx
+
+    d = docx.Document()
+    for line in lines:
+        d.add_paragraph(line)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def test_contest_site_analysis_follows_attachment(tmp_path, monkeypatch):
+    from brainpartner import contest, net
+
+    page_html = (
+        "<html><head><title>2026 캠퍼스 혁신 공모전</title></head><body>"
+        "<p>대학생 대상 아이디어 공모전입니다. 접수 기간과 문의처 안내.</p>"
+        '<a href="/files/apply_form.hwp">참가 신청서 양식</a>'
+        '<a href="/files/notice.docx">공모 요강 첨부</a>'
+        "</body></html>"
+    ).encode()
+    notice = _docx_bytes(["2026 캠퍼스 혁신 공모전 요강", "- 창의성 (50점)", "- 실현가능성 (50점)"])
+
+    def fake_fetch(url, timeout=15.0, max_redirects=5):
+        if url.endswith("notice.docx"):
+            return net.FetchResult(url, 200, "application/octet-stream", notice)
+        if url.endswith("apply_form.hwp"):
+            raise AssertionError("신청서 양식은 받지 않아야 한다")
+        text, title, desc, _ = net.html_to_text(page_html)
+        return net.FetchResult(url, 200, "text/html", page_html, text=text, title=title, description=desc)
+
+    monkeypatch.setattr(contest.net, "fetch", fake_fetch)
+    _, store, _, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    from brainpartner.analyst import ContestDocumentChoiceOut
+
+    # 모델은 번호만 고른다: 1번(요강 첨부)
+    pipe.llm.register(ContestDocumentChoiceOut, lambda p, r: {"page_has_rubric": False, "attachment_indices": [1, 99]})
+    req = AssessmentCreate.model_validate({"idea": IDEA, "contest": {"url": "https://contest.example.com/notice/1"}, "analysis_scope": ["patent"]})
+    a = Assessment(tenant_id="t1", request=req)
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+
+    assert out.rubric_spec and [c.name for c in out.rubric_spec.criteria] == ["창의성", "실현가능성"]
+    used = [s for s in out.rubric_spec.sources if s.status == "used"]
+    assert [s.kind for s in used] == ["attachment"]
+    assert used[0].url == "https://contest.example.com/files/notice.docx"  # URL은 페이지 HTML에서 온 값
+    assert out.rubric_spec.quotes_verified_against_original
+    assert len(out.judge_panel) == 4
+
+
+def test_contest_js_page_falls_back_to_url_context(tmp_path, monkeypatch):
+    from brainpartner import contest, net
+
+    shell = b"<html><head><title>app</title></head><body><div id=root></div></body></html>"
+    monkeypatch.setattr(contest.net, "fetch", lambda url, **kw: net.FetchResult(url, 200, "text/html", shell, text="", title="app"))
+    _, store, _, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    url = "https://spa.example.com/contest/7"
+    pipe.llm.url_texts[url] = "2026 SPA 공모전\n심사 기준\n- 기술성 (60점)\n- 사업성 (40점)"
+    req = AssessmentCreate.model_validate({"idea": IDEA, "contest": {"url": url}, "analysis_scope": ["patent"]})
+    a = Assessment(tenant_id="t1", request=req)
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+
+    assert [c.name for c in out.rubric_spec.criteria] == ["기술성", "사업성"]
+    assert out.rubric_spec.sources[0].kind == "url_context"
+    assert not out.rubric_spec.quotes_verified_against_original
+    assert any("모델이 읽은 텍스트" in n for n in out.uncertainty_notes)
+
+
+def test_contest_page_without_rubric_reports_failure(tmp_path, monkeypatch):
+    from brainpartner import contest, net
+
+    shell = b"<html><body></body></html>"
+    monkeypatch.setattr(contest.net, "fetch", lambda url, **kw: net.FetchResult(url, 200, "text/html", shell))
+    _, store, _, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    req = AssessmentCreate.model_validate({"idea": IDEA, "contest": {"url": "https://empty.example.com/"}, "analysis_scope": ["patent"]})
+    a = Assessment(tenant_id="t1", request=req)
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+    assert out.rubric_spec is None and out.rubric_evaluation == []
+    assert any("요강을 찾지 못했습니다" in n for n in out.uncertainty_notes)
 
 
 def test_unscorable_criterion_label_drops_score(tmp_path):
-    from brainpartner.fake_analyst import rubric_eval
+    from brainpartner.analyst import JudgeReviewOut
+    from brainpartner.fake_analyst import judge_review
 
     _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
 
     def uncertain(p, role):
-        out = rubric_eval(p, role)
-        out["items"][0]["label"] = "insufficient_evidence"
+        out = judge_review(p, role)
+        if p["criterion"]["name"] == "창의성":
+            out["label"] = "insufficient_evidence"
         return out
 
-    from brainpartner.analyst import RubricEvalOut
-
-    pipe.llm.register(RubricEvalOut, uncertain)
+    pipe.llm.register(JudgeReviewOut, uncertain)
     up = storage.sign_upload("t1", "contest", "c.md", "md")
     name = up["object_uri"].removeprefix("local://")
     (storage.root / name).parent.mkdir(parents=True, exist_ok=True)

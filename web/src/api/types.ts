@@ -54,13 +54,47 @@ export interface RubricCriterion {
   quoted_text: string;
 }
 
+export interface ContestSource {
+  url: string;
+  kind: "upload" | "page" | "attachment" | "url_context";
+  title: string;
+  parser: string;
+  status: "used" | "skipped" | "failed";
+  note: string;
+}
+
 export interface RubricSpec {
   source_id: string;
+  /** 공모전 사이트 분석으로 요강을 찾은 경로 (이전 결과에는 없음) */
+  sources?: ContestSource[];
+  quotes_verified_against_original?: boolean;
   contest_title: string;
   has_official_weights: boolean;
   criteria: RubricCriterion[];
   submission_requirements: string[];
   eligibility: string[];
+}
+
+export interface JudgeProfile {
+  judge_id: string;
+  criterion: string;
+  seat: "A" | "B";
+  name: string;
+  expertise: string;
+  perspective: string;
+  focus_points: string[];
+  model: string;
+}
+
+export interface JudgeReview {
+  judge_id: string;
+  seat: "A" | "B";
+  label: JudgmentLabel;
+  score: number | null;
+  rationale: string;
+  deductions: string[];
+  missing_evidence: string[];
+  evidence_ids: string[];
 }
 
 export interface QueryPlan {
@@ -111,6 +145,8 @@ export interface CriterionEvaluation {
   missing_evidence: string[];
   quoted_text: string;
   evaluator_scores: Record<string, number | null>;
+  /** 심사위원별 독립 심사 결과 (이전 결과에는 없음) */
+  reviews?: JudgeReview[];
 }
 
 export interface ImprovementItem {
@@ -182,6 +218,7 @@ export interface Assessment {
   evidence: Evidence[];
   judgments: Judgment[];
   rubric_evaluation: CriterionEvaluation[];
+  judge_panel?: JudgeProfile[];
   improvements: ImprovementItem[];
   disagreement: DisagreementMetrics;
   uncertainty_notes: string[];

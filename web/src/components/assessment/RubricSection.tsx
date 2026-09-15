@@ -1,9 +1,122 @@
 import { Box, HStack, Text, VStack } from "@seed-design/react";
-import type { CriterionEvaluation, RubricSpec } from "../../api/types";
+import type { ContestSource, CriterionEvaluation, JudgeProfile, JudgeReview, RubricSpec } from "../../api/types";
 import { formatNumber } from "../../lib/format";
 import { BulletList, Card, EmptyState, JudgmentBadge, Quote, SectionHeader, Tag } from "../common";
 import { Callout } from "../seed/callout";
 import { IconExclamationmarkCircleFill, IconInfoCircleFill } from "../seed/icons";
+import { ExternalLink } from "./EvidenceSection";
+
+const SOURCE_KIND_LABEL: Record<ContestSource["kind"], string> = {
+  upload: "업로드한 요강",
+  page: "공고 페이지 본문",
+  attachment: "첨부 공고문",
+  url_context: "모델이 읽은 페이지",
+};
+
+function SeatMark({ seat }: { seat: "A" | "B" }) {
+  return (
+    <Box
+      as="span"
+      display="inline-flex"
+      alignItems="center"
+      justifyContent="center"
+      width="28px"
+      height="28px"
+      flexShrink={0}
+      borderRadius="full"
+      bg={seat === "A" ? "bg.brandSolid" : "bg.neutralInverted"}
+      aria-hidden
+    >
+      <Text textStyle="t3Bold" color="palette.staticWhite">
+        {seat}
+      </Text>
+    </Box>
+  );
+}
+
+function JudgeReviewItem({
+  review,
+  judge,
+  weight,
+}: {
+  review: JudgeReview;
+  judge: JudgeProfile | undefined;
+  weight: number | null;
+}) {
+  return (
+    <Box bg="bg.neutralWeak" borderRadius="r3" padding="x3">
+      <VStack gap="x2">
+        <HStack gap="x2_5" align="flex-start" justify="space-between">
+          <HStack gap="x2_5" align="flex-start" minWidth="0">
+            <SeatMark seat={review.seat} />
+            <VStack gap="x0_5" minWidth="0">
+              <Text textStyle="t4Bold" color="fg.neutral">
+                {judge?.name ?? `심사위원 ${review.seat}`}
+              </Text>
+              {judge && (
+                <Text textStyle="t2Regular" color="fg.neutralMuted">
+                  {judge.expertise} · {judge.perspective}
+                </Text>
+              )}
+            </VStack>
+          </HStack>
+          <HStack gap="x1_5" align="center" flexShrink={0}>
+            {weight !== null && review.score !== null && (
+              <Text textStyle="t4Bold" color="fg.neutral">
+                {formatNumber(review.score)}
+              </Text>
+            )}
+            <JudgmentBadge label={review.label} />
+          </HStack>
+        </HStack>
+        {review.rationale && (
+          <Text as="p" textStyle="t3Regular" color="fg.neutral">
+            {review.rationale}
+          </Text>
+        )}
+        {judge && judge.focus_points.length > 0 && (
+          <HStack gap="x1_5" wrap>
+            {judge.focus_points.map((f, i) => (
+              <Tag key={i}>{f}</Tag>
+            ))}
+          </HStack>
+        )}
+      </VStack>
+    </Box>
+  );
+}
+
+function ContestSources({ spec }: { spec: RubricSpec }) {
+  const sources = spec.sources ?? [];
+  if (sources.length === 0) return null;
+  return (
+    <Card>
+      <VStack gap="x2">
+        <Text textStyle="t4Bold" color="fg.neutral">
+          요강을 찾은 곳
+        </Text>
+        {sources.map((s, i) => (
+          <HStack key={i} gap="x2" align="center" justify="space-between" wrap>
+            <VStack gap="x0_5" minWidth="0" flexGrow={1}>
+              <Text textStyle="t3Medium" color={s.status === "used" ? "fg.neutral" : "fg.neutralSubtle"}>
+                {SOURCE_KIND_LABEL[s.kind]} {s.title ? `· ${s.title}` : ""}
+              </Text>
+              {s.note && (
+                <Text textStyle="t2Regular" color="fg.neutralSubtle">
+                  {s.note}
+                </Text>
+              )}
+            </VStack>
+            <HStack gap="x2" align="center">
+              <Tag tone={s.status === "used" ? "brand" : "neutral"}>{s.status === "used" ? "사용" : s.status === "failed" ? "읽기 실패" : "제외"}</Tag>
+              {s.kind !== "upload" && <ExternalLink href={s.url}>원문</ExternalLink>}
+            </HStack>
+          </HStack>
+        ))}
+      </VStack>
+    </Card>
+  );
+}
 
 function ScoreBar({ score, weight }: { score: number; weight: number }) {
   const pct = Math.max(0, Math.min(100, (score / weight) * 100));
@@ -22,9 +135,18 @@ function ScoreBar({ score, weight }: { score: number; weight: number }) {
   );
 }
 
-function CriterionCard({ c, weighted }: { c: CriterionEvaluation; weighted: boolean }) {
+function CriterionCard({
+  c,
+  weighted,
+  panel,
+}: {
+  c: CriterionEvaluation;
+  weighted: boolean;
+  panel: Map<string, JudgeProfile>;
+}) {
   const hasWeight = weighted && c.weight !== null;
   const evaluatorEntries = Object.entries(c.evaluator_scores);
+  const reviews = c.reviews ?? [];
   return (
     <Card>
       <VStack gap="x3">
@@ -76,7 +198,23 @@ function CriterionCard({ c, weighted }: { c: CriterionEvaluation; weighted: bool
           </VStack>
         )}
 
-        {hasWeight && evaluatorEntries.length > 0 && (
+        {reviews.length > 0 && (
+          <VStack gap="x2">
+            <Text textStyle="t3Bold" color="fg.neutral">
+              심사위원별 독립 심사
+            </Text>
+            {reviews.map((r) => (
+              <JudgeReviewItem
+                key={r.judge_id}
+                review={r}
+                judge={panel.get(r.judge_id)}
+                weight={hasWeight ? c.weight : null}
+              />
+            ))}
+          </VStack>
+        )}
+
+        {hasWeight && reviews.length === 0 && evaluatorEntries.length > 0 && (
           <HStack gap="x2" align="center" wrap>
             <Text textStyle="t2Medium" color="fg.neutralSubtle">
               평가자별 점수
@@ -96,10 +234,13 @@ function CriterionCard({ c, weighted }: { c: CriterionEvaluation; weighted: bool
 export function RubricSection({
   rubricSpec,
   evaluation,
+  judgePanel = [],
 }: {
   rubricSpec: RubricSpec | null;
   evaluation: CriterionEvaluation[];
+  judgePanel?: JudgeProfile[];
 }) {
+  const panel = new Map(judgePanel.map((j) => [j.judge_id, j]));
   if (!rubricSpec && evaluation.length === 0) {
     return (
       <VStack gap="x4">
@@ -143,6 +284,23 @@ export function RubricSection({
         />
       )}
 
+      {judgePanel.length > 0 && (
+        <Text as="p" textStyle="t3Regular" color="fg.neutralMuted">
+          요강의 심사항목마다 원문 문구에 맞춰 관점이 다른 심사위원 2명을 구성했고, 각 심사위원은 서로의 결과를 보지 않고
+          자기 항목만 심사했어요. 두 심사위원의 판단이 크게 다르면 재검토 후에도 남는 차이를 &lsquo;평가 상충&rsquo;으로 표시해요.
+        </Text>
+      )}
+
+      {rubricSpec && rubricSpec.quotes_verified_against_original === false && (
+        <Callout
+          tone="warning"
+          prefixIcon={<IconExclamationmarkCircleFill />}
+          title="요강 원문 대조 제한"
+          description="공모전 페이지를 직접 수집하지 못해 모델이 읽은 텍스트로 심사기준을 구성했어요. 공식 요강 파일을 업로드하면 더 정확해요."
+        />
+      )}
+      {rubricSpec && <ContestSources spec={rubricSpec} />}
+
       {allScored && (
         <Card>
           <VStack gap="x2">
@@ -172,7 +330,9 @@ export function RubricSection({
           <EmptyState title="평가 결과가 없어요" description="요강에서 심사항목을 추출하지 못했습니다." />
         </Card>
       ) : (
-        evaluation.map((c, i) => <CriterionCard key={`${c.criterion}-${i}`} c={c} weighted={weighted} />)
+        evaluation.map((c, i) => (
+          <CriterionCard key={`${c.criterion}-${i}`} c={c} weighted={weighted} panel={panel} />
+        ))
       )}
 
       {rubricSpec && (rubricSpec.submission_requirements.length > 0 || rubricSpec.eligibility.length > 0) && (

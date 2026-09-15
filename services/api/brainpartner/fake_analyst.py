@@ -13,7 +13,9 @@ from .analyst import (
     JudgmentsOut,
     QueryPlanOut,
     RelevanceOut,
-    RubricEvalOut,
+    ContestDocumentChoiceOut,
+    JudgePanelOut,
+    JudgeReviewOut,
 )
 from .llm import FakeLLM
 from .models import IdeaSpec, RubricSpec
@@ -119,16 +121,31 @@ def judgments(p: dict, role: str) -> dict:
     return {"judgments": out}
 
 
-def rubric_eval(p: dict, role: str) -> dict:
-    ratio = 0.6 if role == "judge" else 0.5
-    items = []
+def contest_choice(p: dict, _role: str) -> dict:
+    picks = [l["index"] for l in p["links"] if l["file_type"] or "요강" in l["text"] or "공고" in l["text"]][:3]
+    return {"page_has_rubric": "심사" in p["page_text"], "attachment_indices": picks, "reason": "키워드 기반"}
+
+
+def judge_panel(p: dict, _role: str) -> dict:
+    judges = []
     for c in p["rubric"]["criteria"]:
-        w = c.get("weight")
-        items.append({
-            "criterion": c["name"], "label": "possible", "score": round(w * ratio, 1) if w else None,
-            "deductions": ["정량 근거가 제시되지 않았습니다."], "missing_evidence": [f"'{c['name']}' 항목을 입증할 자료"],
-        })
-    return {"items": items}
+        judges.append({"criterion": c["name"], "seat": "A", "name": f"심사위원 A · {c['name']} 실무 전문가",
+                       "expertise": f"{c['name']} 실무", "perspective": "요강 문구 충족 여부", "focus_points": [c.get("quoted_text") or c["name"]]})
+        judges.append({"criterion": c["name"], "seat": "B", "name": f"심사위원 B · {c['name']} 검증 심사위원",
+                       "expertise": "근거 검증", "perspective": "근거의 충분성", "focus_points": ["정량 근거"]})
+    return {"judges": judges}
+
+
+def judge_review(p: dict, _role: str) -> dict:
+    w = p["criterion"].get("weight")
+    ratio = 0.6 if p["seat"] == "A" else 0.5
+    return {
+        "label": "possible", "score": round(w * ratio, 1) if w else None,
+        "rationale": f"{p['judge']['name']}: 요강 문구 대비 부분 충족.",
+        "deductions": ["정량 근거가 제시되지 않았습니다."],
+        "missing_evidence": [f"'{p['criterion']['name']}' 항목을 입증할 자료"],
+        "evidence_keys": [e["evidence_key"] for e in p["evidence"][:1]],
+    }
 
 
 def disputes(p: dict, _role: str) -> dict:
@@ -151,7 +168,9 @@ def build_fake_llm() -> FakeLLM:
     llm.register(QueryPlanOut, query_plan)
     llm.register(RelevanceOut, relevance)
     llm.register(JudgmentsOut, judgments)
-    llm.register(RubricEvalOut, rubric_eval)
+    llm.register(ContestDocumentChoiceOut, contest_choice)
+    llm.register(JudgePanelOut, judge_panel)
+    llm.register(JudgeReviewOut, judge_review)
     llm.register(DisputeOut, disputes)
     llm.register(ImprovementsOut, improvements)
     return llm

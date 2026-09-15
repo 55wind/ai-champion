@@ -95,11 +95,19 @@ def render_markdown(a: Assessment) -> str:
             sc = f"{r.score:g}" if r.score is not None else "-"
             lines.append(f"| {_esc(r.criterion)} | {w} | {sc} | {LABELS[r.label]} |")
         lines.append("")
+        judges = {j.judge_id: j for j in a.judge_panel}
         for r in a.rubric_evaluation:
             lines.append(f"**{r.criterion}**")
             if r.quoted_text:
                 lines.append(f"> {r.quoted_text}")
+            for rv in r.reviews:
+                j = judges.get(rv.judge_id)
+                sc = f"{rv.score:g}/{r.weight:g}" if (rv.score is not None and r.weight) else LABELS[rv.label]
+                lines.append(f"- {j.name if j else rv.judge_id} ({j.expertise if j else ''}) — {sc}: {rv.rationale}")
             lines += [f"- 감점 근거: {d}" for d in r.deductions] + [f"- 증거 부족: {m}" for m in r.missing_evidence] + [""]
+        if a.rubric_spec and a.rubric_spec.sources:
+            lines.append("요강 출처: " + "; ".join(f"{s.kind}({s.status}) {s.title or s.url}" for s in a.rubric_spec.sources))
+            lines.append("")
 
     lines += ["## 5. 보완 우선순위", ""]
     for it in a.improvements:

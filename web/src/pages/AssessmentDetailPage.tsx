@@ -267,7 +267,11 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
               <JudgmentsSection judgments={a.judgments} evidence={a.evidence} />
             </ChipTabs.Content>
             <ChipTabs.Content value="rubric">
-              <RubricSection rubricSpec={a.rubric_spec} evaluation={a.rubric_evaluation} />
+              <RubricSection
+                rubricSpec={a.rubric_spec}
+                evaluation={a.rubric_evaluation}
+                judgePanel={a.judge_panel}
+              />
             </ChipTabs.Content>
             <ChipTabs.Content value="uncertainty">
               <UncertaintySection assessment={a} />

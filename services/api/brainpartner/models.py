@@ -100,8 +100,22 @@ class RubricCriterion(Strict):
     quoted_text: str = ""
 
 
+class ContestSource(Strict):
+    """공모전 사이트 분석에서 요강을 찾은 경로."""
+
+    url: str
+    kind: Literal["upload", "page", "attachment", "url_context"]
+    title: str = ""
+    parser: str = ""
+    status: Literal["used", "skipped", "failed"] = "used"
+    note: str = ""
+
+
 class RubricSpec(Strict):
     source_id: str = ""
+    sources: list[ContestSource] = []
+    # url_context로 읽은 경우 모델이 추출한 텍스트라 원문 대조가 제한된다.
+    quotes_verified_against_original: bool = True
     contest_title: str = ""
     has_official_weights: bool = False
     criteria: list[RubricCriterion] = Field(default_factory=list, max_length=20)
@@ -149,6 +163,30 @@ class Judgment(Strict):
     evaluator_labels: dict[str, str] = {}  # 평가자별 라벨 (불일치 표시)
 
 
+class JudgeProfile(Strict):
+    """심사항목별로 요강 원문에 근거해 생성한 가상 심사위원."""
+
+    judge_id: str
+    criterion: str
+    seat: Literal["A", "B"]
+    name: str
+    expertise: str
+    perspective: str
+    focus_points: list[str] = []
+    model: str = ""
+
+
+class JudgeReview(Strict):
+    judge_id: str
+    seat: Literal["A", "B"]
+    label: JudgmentLabel
+    score: float | None = None
+    rationale: str = ""
+    deductions: list[str] = []
+    missing_evidence: list[str] = []
+    evidence_ids: list[str] = []
+
+
 class CriterionEvaluation(Strict):
     criterion: str
     weight: float | None = None
@@ -158,6 +196,7 @@ class CriterionEvaluation(Strict):
     missing_evidence: list[str] = []
     quoted_text: str = ""
     evaluator_scores: dict[str, float | None] = {}
+    reviews: list[JudgeReview] = []
 
 
 class ImprovementItem(Strict):
@@ -220,6 +259,7 @@ class Assessment(Strict):
     evidence: list[Evidence] = []
     judgments: list[Judgment] = []
     rubric_evaluation: list[CriterionEvaluation] = []
+    judge_panel: list[JudgeProfile] = []
     improvements: list[ImprovementItem] = []
     disagreement: DisagreementMetrics = DisagreementMetrics()
     uncertainty_notes: list[str] = []

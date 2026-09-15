@@ -153,22 +153,3 @@ class DocumentParser:
         if len(text.strip()) < 30:
             raise ParseFailed("문서에서 텍스트를 추출하지 못했습니다. 스캔 문서라면 텍스트가 포함된 PDF로 다시 업로드해 주세요.")
         return DocumentSpec(filename, ext, text, warnings=warnings, parser=f"local-{ext}")
-
-    def parse_url(self, url: str) -> DocumentSpec:
-        try:
-            page = net.fetch(url, timeout=30)
-        except Exception as e:
-            raise ParseFailed(f"공모전 URL을 불러오지 못했습니다: {e}") from e
-        if page.status >= 400:
-            raise ParseFailed(f"공모전 URL 응답 오류(HTTP {page.status})")
-        path = page.final_url.lower().split("?")[0]
-        ctype = page.content_type.lower()
-        if "pdf" in ctype or path.endswith(".pdf"):
-            return self.parse_bytes(page.content, "contest.pdf")
-        for ext in ("hwpx", "hwp", "docx"):
-            if path.endswith("." + ext):
-                return self.parse_bytes(page.content, f"contest.{ext}")
-        if not page.text:
-            raise ParseFailed("공모전 페이지에서 텍스트를 찾지 못했습니다. 요강 파일을 업로드해 주세요.")
-        md = f"# {page.title}\n\n{page.text}"
-        return DocumentSpec(page.final_url, "html", md, parser="html")
