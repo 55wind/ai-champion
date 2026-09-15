@@ -48,11 +48,21 @@ cd web && npm install && npm run dev
 ## GCP 배포 (dev: `brainpartner-dev-2609`, asia-northeast3)
 
 ```bash
-PROJECT_ID=brainpartner-dev-2609 bash infra/setup.sh        # 최초 1회
+PROJECT_ID=brainpartner-dev-2609 bash infra/setup.sh        # 최초 1회: API·IAM·Firestore·버킷·Pub/Sub
+PROJECT_ID=brainpartner-dev-2609 bash infra/cloudsql.sh     # 최초 1회: Cloud SQL DB·사용자·database-url 시크릿
 PROJECT_ID=brainpartner-dev-2609 bash infra/deploy.sh all   # parser → worker → api → pubsub → web
 ```
 
-- LLM 호출 위치는 `global`(Agent Platform). 모델: structure `gemini-3.8-flash`, expand `gemini-3.5-flash-lite`, judge `gemini-2.5-pro`, critic `gemini-3.8-flash`, embedding `gemini-embedding-2` — 2026-09-15 호출 확인.
+| 구성요소 | 주소 |
+|---|---|
+| 웹 | https://brainpartner-dev-2609.web.app |
+| API | https://bp-api-1065111204344.asia-northeast3.run.app |
+| Worker / Parser | Cloud Run `bp-worker`, `bp-parser` (IAM 인증 전용) |
+| DB | Cloud SQL `bp-pg-dev` (PostgreSQL 16 + pgvector), Firestore `(default)` |
+
+- LLM 호출 위치는 `global`(Agent Platform). 모델: structure·critic `gemini-3.5-flash`, expand·grounding `gemini-3.5-flash-lite`, judge `gemini-2.5-pro`, fallback `gemini-2.5-flash`, embedding `gemini-embedding-2` (2026-09-15 호출 확인). `gemini-3.8-flash`는 dev 프로젝트에서 429와 지연이 잦아 기본값에서 뺐다.
+- 웹 배포는 `infra/hosting-deploy.mjs`가 gcloud 자격 증명으로 Firebase Hosting REST API를 호출한다(대화형 `firebase login` 불필요).
+- 클라우드 E2E: `python scripts/e2e_cloud.py <API_URL> <FIREBASE_WEB_API_KEY> [요강파일]` — 2026-09-15 기준 1건 약 6분(검색·재검색 2라운드 포함).
 - 로그인: Identity Platform 이메일/비밀번호. Google 로그인은 콘솔에서 제공업체를 켠 뒤 `VITE_ENABLE_GOOGLE_SIGNIN=true`.
 - KIPRIS 키 등록: `printf '%s' "$KEY" | gcloud secrets versions add kipris-api-key --data-file=-` (키가 없으면 국내 특허 검색은 `skipped`로 표시된다).
 
