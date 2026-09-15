@@ -83,7 +83,8 @@ class KiprisProvider:
                                 source_name=self.name,
                                 identifier=app_no,
                                 title=raw.get("inventionTitle", "").strip(),
-                                url=f"https://doi.org/10.8080/{app_no}",
+                                # doi.org는 응답하지 않는 http://doi.or.kr로 넘기므로 KR DOI 해석기를 직접 쓴다.
+                                url=f"https://doi.or.kr/10.8080/{app_no}",
                                 text=raw.get("astrtCont", "").strip(),
                                 published_at=_fmt_date(raw.get("openDate") or raw.get("publicationDate") or raw.get("registerDate")),
                                 raw=raw,
