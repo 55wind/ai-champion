@@ -9,12 +9,14 @@ from __future__ import annotations
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from typing import Callable
 
 from .analyst import Analyst, AxisJudgmentOut, CriterionOut
 from .config import Settings
 from .disagreement import measure
 from .documents import DocumentParser, ParseFailed
+from .history import HistoryRepository
 from .llm import LLM
 from .models import (
     Assessment,
@@ -62,8 +64,10 @@ class Pipeline:
         llm: LLM,
         parser: DocumentParser | None = None,
         providers_factory: Callable[[list[str]], list] | None = None,
+        history: HistoryRepository | None = None,
     ):
         self.settings = settings
+        self.history = history
         self.store = store
         self.storage = storage
         self.llm = llm
@@ -100,6 +104,8 @@ class Pipeline:
                 continue
             stage.status = "running"
             stage.started_at = utcnow()
+            # 단계마다 임대를 연장해, 긴 검색 중 재전달된 메시지가 중복 실행하지 않게 한다.
+            a.lease_expires_at = utcnow() + timedelta(seconds=LEASE_SECONDS)
             self.store.save(a)
             try:
                 fn(a)
@@ -207,11 +213,12 @@ class Pipeline:
             broader_terms=clean(out.broader_terms),
             ipc_cpc_candidates=clean(out.ipc_cpc_candidates),
             queries={
+                # 그라운딩 검색은 호출 비용·할당량이 크므로 질의 수를 제한한다(§15 API 호출량).
                 "kipris": clean(out.patent_queries_ko)[:4],
-                "google_patents": clean(out.patent_queries_en)[:3],
+                "google_patents": clean(out.patent_queries_en)[: self.settings.grounding_queries_per_source],
                 "openalex": clean(out.paper_queries)[:4],
-                "web_market": clean(out.market_queries)[:4],
-                "web_contest": clean(out.contest_queries)[:3],
+                "web_market": clean(out.market_queries)[: self.settings.grounding_queries_per_source],
+                "web_contest": clean(out.contest_queries)[: self.settings.grounding_queries_per_source],
             },
         )
         for name, qs in a.query_plan.queries.items():
@@ -503,7 +510,21 @@ class Pipeline:
         a.status = AssessmentStatus.withheld if withheld else AssessmentStatus.completed
         if self.store.claim_step(a.assessment_id, "report") or not a.report_uri:
             a.report_uri = self.storage.write_report(a.tenant_id, a.assessment_id, render_markdown(a))
+        self._record_history(a)
         self._audit(a, "report", "done", a.status.value)
+
+    def _record_history(self, a: Assessment) -> None:
+        if self.history is None:
+            return
+        try:
+            texts = [f"{e.title} {e.supporting_span or e.snippet}"[:2000] for e in a.evidence]
+            vecs = self.llm.embed(texts) if texts else []
+            self.history.record(a, {e.evidence_id: v for e, v in zip(a.evidence, vecs)})
+            self._audit(a, "report", "history_recorded", f"evidence={len(a.evidence)}")
+        except Exception as e:
+            # 이력 저장 실패가 사용자 결과를 막지 않도록 하되, 감사 로그에 남긴다.
+            log.warning("history record failed: %s", type(e).__name__)
+            self._audit(a, "report", "history_failed", type(e).__name__)
 
 
 def _uniq(xs: list[str]) -> list[str]:

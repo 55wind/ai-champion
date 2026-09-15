@@ -16,6 +16,8 @@ export const env = {
   authMode: resolveAuthMode(),
   devUser: (raw.VITE_DEV_USER as string | undefined) || "dev-user",
   useMock: raw.VITE_USE_MOCK === "true",
+  // Google 로그인은 Firebase 콘솔에서 제공업체를 켠 뒤에만 노출한다.
+  googleSignIn: raw.VITE_ENABLE_GOOGLE_SIGNIN === "true",
   firebase: {
     apiKey: raw.VITE_FIREBASE_API_KEY as string | undefined,
     authDomain: raw.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,

@@ -58,6 +58,8 @@ def rerank(settings: Settings, llm: LLM, query_text: str, cands: list[Candidate]
     bm_scores = bm25.get_scores(tokenize(query_text))
     try:
         vecs = llm.embed([query_text] + [d[:2000] for d in docs])
+        if len(vecs) != len(docs) + 1:
+            raise ValueError("embedding count mismatch")
         emb_scores = [cosine(vecs[0], v) for v in vecs[1:]]
     except Exception as e:
         log.warning("embedding failed, BM25 only: %s", type(e).__name__)

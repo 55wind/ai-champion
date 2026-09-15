@@ -8,7 +8,10 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!web/.env.production
 .firebase/
 *.log
 .DS_Store
 *.egg-info/
+.gstack/
+.localdata*/

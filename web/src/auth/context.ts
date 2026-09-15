@@ -11,6 +11,7 @@ export interface AuthState {
   loading: boolean;
   user: AuthUser | null;
   signIn: () => Promise<void>;
+  signInWithEmail: (email: string, password: string, createAccount: boolean) => Promise<void>;
   signOut: () => Promise<void>;
 }
 

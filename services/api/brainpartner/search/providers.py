@@ -18,7 +18,7 @@ import httpx
 
 from .. import net
 from ..config import Settings
-from ..llm import LLM
+from ..llm import LLM, RateLimited
 from ..models import SourceCoverage, SourceType
 from .base import Candidate
 
@@ -196,10 +196,21 @@ class GroundedWebProvider:
         out: dict[str, Candidate] = {}
         try:
             hits: list[tuple[str, str, str]] = []
+            errors: list[str] = []
             for q in queries:
                 full = f"{q} {self.site_hint}".strip()
-                for g in self.llm.grounded_search(full):
-                    hits.append((g.uri, g.title, q))
+                try:
+                    for g in self.llm.grounded_search(full):
+                        hits.append((g.uri, g.title, q))
+                except RateLimited as e:
+                    cov.status = "rate_limited"
+                    errors.append(str(e))
+                except Exception as e:
+                    errors.append(f"{type(e).__name__}: {str(e)[:120]}")
+            if errors:
+                cov.error = f"{len(errors)}/{len(queries)}개 질의 실패 — {errors[0]}"
+                if not hits and cov.status == "ok":
+                    cov.status = "failed"
             seen: set[str] = set()
             uniq = [h for h in hits if not (h[0] in seen or seen.add(h[0]))]
             with ThreadPoolExecutor(max_workers=6) as ex:

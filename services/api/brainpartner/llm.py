@@ -52,14 +52,49 @@ class LLM(Protocol):
     def grounded_search(self, query: str) -> list[GroundedResult]: ...
 
 
+class RateLimited(LLMError):
+    pass
+
+
+def _is_retryable(e: Exception) -> bool:
+    code = getattr(e, "code", None) or getattr(e, "status_code", None)
+    return code in (429, 500, 503, 504) or "RESOURCE_EXHAUSTED" in str(e)[:300]
+
+
+def with_retry(fn: Callable[[], T], attempts: int = 6, base: float = 2.0) -> T:
+    """429·일시 장애는 지수 백오프로 재시도한다. 끝까지 실패하면 RateLimited."""
+    import random
+    import time
+
+    for i in range(attempts):
+        try:
+            return fn()
+        except Exception as e:
+            if not _is_retryable(e):
+                raise
+            if i == attempts - 1:
+                raise RateLimited(f"모델 호출 한도 초과: {str(e)[:120]}") from e
+            time.sleep(min(60.0, base * (2**i)) * (0.5 + random.random() / 2))
+    raise AssertionError("unreachable")
+
+
 class GeminiLLM:
     def __init__(self, settings: Settings):
+        import threading
+
         from google import genai
 
         self.settings = settings
         self.client = genai.Client(
             vertexai=True, project=settings.gcp_project, location=settings.llm_location
         )
+        # 할당량이 작은 프로젝트에서 동시 호출 폭주를 막는다.
+        self._sem = threading.BoundedSemaphore(settings.llm_max_concurrency)
+        self._search_sem = threading.BoundedSemaphore(settings.grounding_max_concurrency)
+
+    def _call(self, fn: Callable[[], T], sem=None) -> T:
+        with sem or self._sem:
+            return with_retry(fn)
 
     def model_for(self, role: Role) -> str:
         s = self.settings
@@ -76,7 +111,7 @@ class GeminiLLM:
         model = self.model_for(role)
         last_err: Exception | None = None
         for attempt in range(2):
-            resp = self.client.models.generate_content(
+            resp = self._call(lambda: self.client.models.generate_content(
                 model=model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
@@ -84,8 +119,9 @@ class GeminiLLM:
                     response_mime_type="application/json",
                     response_json_schema=schema.model_json_schema(),
                     temperature=0.2 if role != "critic" else 0.4,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
-            )
+            ))
             text = resp.text or ""
             try:
                 return schema.model_validate(json.loads(text))
@@ -97,29 +133,37 @@ class GeminiLLM:
     def embed(self, texts: list[str]) -> list[list[float]]:
         from google.genai import types
 
-        out: list[list[float]] = []
-        for i in range(0, len(texts), 50):
-            resp = self.client.models.embed_content(
-                model=self.settings.model_embedding,
-                contents=texts[i : i + 50],
-                config=types.EmbedContentConfig(
-                    task_type="SEMANTIC_SIMILARITY", output_dimensionality=768
-                ),
-            )
-            out.extend([list(e.values or []) for e in resp.embeddings or []])
+        from concurrent.futures import ThreadPoolExecutor
+
+        cfg = types.EmbedContentConfig(output_dimensionality=768)
+
+        def one(text: str) -> list[float]:
+            # 멀티모달 임베딩 모델은 contents 목록을 하나의 입력으로 합치므로 텍스트마다 호출한다.
+            resp = self._call(lambda: self.client.models.embed_content(
+                model=self.settings.model_embedding, contents=text or " ", config=cfg
+            ))
+            embs = resp.embeddings or []
+            return list(embs[0].values or []) if embs else []
+
+        with ThreadPoolExecutor(max_workers=self.settings.llm_max_concurrency) as ex:
+            out = list(ex.map(one, texts))
+        if len(out) != len(texts):
+            raise LLMError("임베딩 개수가 입력과 다릅니다.")
         return out
 
     def grounded_search(self, query: str) -> list[GroundedResult]:
         """Google 검색 그라운딩. 모델 답변 텍스트는 버리고 grounding chunk의 원본 URI만 사용한다."""
         from google.genai import types
 
-        resp = self.client.models.generate_content(
+        resp = self._call(lambda: self.client.models.generate_content(
             model=self.settings.model_search_grounding,
-            contents=f"다음 주제와 관련된 실제 제품, 서비스, 공모전 수상작 페이지를 찾아라: {query}",
+            contents=f"다음 주제와 관련된 실제 제품, 서비스, 특허, 공모전 수상작 페이지를 검색하라: {query}",
             config=types.GenerateContentConfig(
-                tools=[types.Tool(google_search=types.GoogleSearch())], temperature=0.0
+                tools=[types.Tool(google_search=types.GoogleSearch())],
+                temperature=0.0,
+                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             ),
-        )
+        ), sem=self._search_sem)
         results: list[GroundedResult] = []
         for cand in resp.candidates or []:
             meta = cand.grounding_metadata

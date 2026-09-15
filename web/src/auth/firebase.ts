@@ -31,6 +31,17 @@ export async function signInWithGoogle(): Promise<void> {
   await signInWithPopup(auth, provider);
 }
 
+export async function signInWithEmailPassword(
+  email: string,
+  password: string,
+  createAccount: boolean,
+): Promise<void> {
+  const auth = await getFirebaseAuth();
+  const { createUserWithEmailAndPassword, signInWithEmailAndPassword } = await import("firebase/auth");
+  if (createAccount) await createUserWithEmailAndPassword(auth, email, password);
+  else await signInWithEmailAndPassword(auth, email, password);
+}
+
 export async function signOutFirebase(): Promise<void> {
   const auth = await getFirebaseAuth();
   const { signOut } = await import("firebase/auth");

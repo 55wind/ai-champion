@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from .auth import Principal, get_principal
 from .config import Settings, get_settings
+from .history import make_history
 from .llm import make_llm
 from .models import Assessment, AssessmentCreate
 from .pipeline import Pipeline
@@ -50,7 +51,8 @@ class Services:
         self.store = make_store(settings)
         self.storage = make_storage(settings)
         self.llm = make_llm(settings)
-        self.pipeline = Pipeline(settings, self.store, self.storage, self.llm)
+        self.history = make_history(settings.database_url)
+        self.pipeline = Pipeline(settings, self.store, self.storage, self.llm, history=self.history)
         self.queue: JobQueue = make_queue(settings, self.pipeline.run)
 
 
@@ -162,6 +164,8 @@ def _mount_api(app: FastAPI) -> None:
     def delete(assessment_id: str, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
         a = _owned(svc, assessment_id, p)
         svc.storage.delete_prefix(p.tenant_id, a.assessment_id)
+        if svc.history is not None:
+            svc.history.delete_assessment(p.tenant_id, a.assessment_id)
         svc.store.delete(a.assessment_id)
         return Response(status_code=204)
 

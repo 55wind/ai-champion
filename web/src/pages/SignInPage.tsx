@@ -1,28 +1,50 @@
-import { ActionButton, Box, Text, VStack } from "@seed-design/react";
-import { useState } from "react";
+import { ActionButton, Box, Divider, Text, VStack } from "@seed-design/react";
+import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth/context";
 import { Card } from "../components/common";
 import { Callout } from "../components/seed/callout";
 import { IconExclamationmarkCircleFill } from "../components/seed/icons";
+import { TextField, TextFieldInput } from "../components/seed/text-field";
+import { env } from "../lib/env";
+
+const AUTH_ERRORS: Record<string, string> = {
+  "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
+  "auth/invalid-email": "이메일 형식이 올바르지 않습니다.",
+  "auth/email-already-in-use": "이미 가입된 이메일입니다. 로그인해 주세요.",
+  "auth/weak-password": "비밀번호는 6자 이상이어야 합니다.",
+  "auth/too-many-requests": "시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "auth/operation-not-allowed": "이 로그인 방식은 아직 활성화되지 않았습니다.",
+};
+
+function messageOf(e: unknown): string | null {
+  const code = (e as { code?: string })?.code ?? "";
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return null;
+  return AUTH_ERRORS[code] ?? "로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+}
 
 export function SignInPage() {
-  const { signIn } = useAuth();
+  const { signIn, signInWithEmail } = useAuth();
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handle = async () => {
+  const run = async (fn: () => Promise<void>) => {
     setPending(true);
     setError(null);
     try {
-      await signIn();
+      await fn();
     } catch (e) {
-      const code = (e as { code?: string })?.code;
-      if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-        setError("로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.");
-      }
+      setError(messageOf(e));
     } finally {
       setPending(false);
     }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(() => signInWithEmail(email.trim(), password, mode === "signup"));
   };
 
   return (
@@ -45,9 +67,55 @@ export function SignInPage() {
             {error && (
               <Callout tone="critical" prefixIcon={<IconExclamationmarkCircleFill />} description={error} />
             )}
-            <ActionButton variant="brandSolid" size="large" loading={pending} onClick={() => void handle()}>
-              Google 계정으로 계속하기
-            </ActionButton>
+            <form onSubmit={submit}>
+              <VStack gap="x4">
+                <TextField label="이메일" required value={email} onValueChange={({ value }) => setEmail(value)}>
+                  <TextFieldInput type="email" autoComplete="email" placeholder="name@example.com" />
+                </TextField>
+                <TextField
+                  label="비밀번호"
+                  required
+                  value={password}
+                  onValueChange={({ value }) => setPassword(value)}
+                  description={mode === "signup" ? "6자 이상 입력해 주세요." : undefined}
+                >
+                  <TextFieldInput
+                    type="password"
+                    autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  />
+                </TextField>
+                <ActionButton
+                  type="submit"
+                  variant="brandSolid"
+                  size="large"
+                  loading={pending}
+                  disabled={!email || password.length < 6}
+                >
+                  {mode === "signup" ? "가입하고 시작하기" : "로그인"}
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  variant="ghost"
+                  size="medium"
+                  onClick={() => setMode(mode === "signup" ? "signin" : "signup")}
+                >
+                  {mode === "signup" ? "이미 계정이 있어요" : "처음이신가요? 이메일로 가입하기"}
+                </ActionButton>
+              </VStack>
+            </form>
+            {env.googleSignIn && (
+              <>
+                <Divider />
+                <ActionButton
+                  variant="neutralWeak"
+                  size="large"
+                  loading={pending}
+                  onClick={() => void run(signIn)}
+                >
+                  Google 계정으로 계속하기
+                </ActionButton>
+              </>
+            )}
           </VStack>
         </Card>
       </Box>

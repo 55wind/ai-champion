@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("BP_LOCAL_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BP_VERIFY_HTTP", "false")
+    for k, v in {"BP_RUNTIME": "local", "BP_AUTH_MODE": "dev", "BP_LLM_PROVIDER": "fake", "BP_PARSER_URL": ""}.items():
+        monkeypatch.setenv(k, v)
     from brainpartner import app as app_module
     from brainpartner.config import get_settings
 

@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { env } from "../lib/env";
 import { AuthContext, type AuthState, type AuthUser } from "./context";
-import { signInWithGoogle, signOutFirebase, subscribeFirebaseUser } from "./firebase";
+import {
+  signInWithEmailPassword,
+  signInWithGoogle,
+  signOutFirebase,
+  subscribeFirebaseUser,
+} from "./firebase";
 
 const isDev = env.authMode === "dev" || env.useMock;
 
@@ -42,6 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn: async () => {
         if (isDev) return;
         await signInWithGoogle();
+      },
+      signInWithEmail: async (email, password, createAccount) => {
+        if (isDev) return;
+        await signInWithEmailPassword(email, password, createAccount);
       },
       signOut: async () => {
         if (isDev) return;
