@@ -23,7 +23,7 @@ test("corrupt hwp is not reported as success", async () => {
 test("health endpoint", async () => {
   const server = createServer().listen(0);
   const { port } = server.address();
-  const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+  const res = await fetch(`http://127.0.0.1:${port}/health`);
   assert.equal(res.status, 200);
   server.close();
 });

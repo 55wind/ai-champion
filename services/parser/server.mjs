@@ -56,7 +56,7 @@ export async function handleParse(buffer, filename) {
 export function createServer() {
   return http.createServer(async (req, res) => {
     try {
-      if (req.method === "GET" && req.url === "/healthz") return send(res, 200, { status: "ok", kordoc: KORDOC_VERSION });
+      if (req.method === "GET" && req.url === "/health") return send(res, 200, { status: "ok", kordoc: KORDOC_VERSION });
       if (req.method !== "POST" || !req.url.startsWith("/parse")) return send(res, 404, { error: "not found" });
       const filename = decodeURIComponent(req.headers["x-filename"] || "");
       if (!filename) return send(res, 400, { success: false, error: "X-Filename header required" });

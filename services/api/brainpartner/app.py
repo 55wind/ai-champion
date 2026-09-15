@@ -52,6 +52,12 @@ class Services:
         self.storage = make_storage(settings)
         self.llm = make_llm(settings)
         self.history = make_history(settings.database_url)
+        if self.history is not None:
+            try:
+                self.history.migrate()  # 멱등 스키마·RLS 정책 적용
+            except Exception as e:
+                logging.getLogger(__name__).error("history migrate failed: %s", type(e).__name__)
+                self.history = None
         self.pipeline = Pipeline(settings, self.store, self.storage, self.llm, history=self.history)
         self.queue: JobQueue = make_queue(settings, self.pipeline.run)
 

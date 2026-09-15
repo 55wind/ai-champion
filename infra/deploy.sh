@@ -8,6 +8,7 @@ REGION="${REGION:-asia-northeast3}"
 AR="${REGION}-docker.pkg.dev/${PROJECT_ID}/brainpartner"
 TAG="${TAG:-$(git rev-parse --short HEAD)}"
 TARGET="${1:-all}"
+SQL_INSTANCE="${SQL_INSTANCE:-bp-pg-dev}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 API_SA="bp-api@${PROJECT_ID}.iam.gserviceaccount.com"
@@ -26,7 +27,7 @@ build() { # $1=name $2=context
 deploy_parser() {
   build parser "$ROOT/services/parser"
   gc run deploy bp-parser --image "${AR}/parser:${TAG}" --region "$REGION" \
-    --service-account "$PARSER_SA" --no-allow-unauthenticated --ingress internal \
+    --service-account "$PARSER_SA" --no-allow-unauthenticated --ingress all \
     --memory 1Gi --cpu 1 --concurrency 4 --max-instances 3 --timeout 120 --quiet
   gc run services add-iam-policy-binding bp-parser --region "$REGION" \
     --member "serviceAccount:$WORKER_SA" --role roles/run.invoker --quiet >/dev/null
@@ -42,7 +43,8 @@ deploy_worker() {
   gc run deploy bp-worker --image "${AR}/api:${TAG}" --region "$REGION" \
     --service-account "$WORKER_SA" --no-allow-unauthenticated \
     --set-env-vars "$(common_env),BP_ROLE=worker,BP_PARSER_URL=${parser_url}" \
-    --set-secrets "BP_KIPRIS_API_KEY=kipris-api-key:latest" \
+    --set-secrets "BP_KIPRIS_API_KEY=kipris-api-key:latest,BP_DATABASE_URL=database-url:latest" \
+    --add-cloudsql-instances "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}" \
     --memory 1Gi --cpu 1 --concurrency 4 --max-instances 5 --timeout 900 --quiet
 }
 
@@ -51,6 +53,8 @@ deploy_api() {
   gc run deploy bp-api --image "${AR}/api:${TAG}" --region "$REGION" \
     --service-account "$API_SA" --allow-unauthenticated \
     --set-env-vars "^@^$(common_env | tr ',' '@')@BP_ROLE=api@BP_CORS_ORIGINS=${WEB_ORIGINS}" \
+    --set-secrets "BP_DATABASE_URL=database-url:latest" \
+    --add-cloudsql-instances "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}" \
     --memory 512Mi --cpu 1 --concurrency 40 --max-instances 5 --timeout 60 --quiet
 }
 
@@ -76,7 +80,7 @@ deploy_pubsub() {
 deploy_web() {
   local api_url; api_url="$(url_of bp-api)"
   ( cd "$ROOT/web" && VITE_API_BASE_URL="$api_url" npm run build )
-  ( cd "$ROOT" && npx -y firebase-tools@latest deploy --only hosting --project "$PROJECT_ID" --non-interactive )
+  ( cd "$ROOT" && PROJECT_ID="$PROJECT_ID" node infra/hosting-deploy.mjs )
 }
 
 case "$TARGET" in
