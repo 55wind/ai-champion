@@ -46,6 +46,8 @@ export interface IdeaSpec {
   users: string[];
   claims: string[];
   missing_or_ambiguous: string[];
+  /** 사용자가 원문에 제시한 수요·실증 자료. 외부 검증 안 됨 (이전 결과에는 없음) */
+  user_evidence?: string[];
 }
 
 export interface RubricCriterion {
@@ -124,6 +126,8 @@ export interface Evidence {
   differing_axes: string[];
   verification_status: VerificationStatus;
   verification_failures: string[];
+  /** 출처 유형을 정한 근거. 수집 채널과 다를 수 있음 (이전 결과에는 없음) */
+  classification_note?: string;
 }
 
 export interface Judgment {

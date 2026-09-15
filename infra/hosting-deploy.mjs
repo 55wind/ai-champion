@@ -41,11 +41,16 @@ for (const file of walk(DIST)) {
   blobs[hash] = gz;
 }
 
+// CSP의 환경별 출처를 채운다. API_ORIGIN이 없으면 배포를 막는다(잘못된 CSP로 API 호출이 모두 차단되는 것을 방지).
+const API_ORIGIN = process.env.API_ORIGIN;
+if (!API_ORIGIN || !/^https:\/\/[^/]+$/.test(API_ORIGIN)) throw new Error("API_ORIGIN (https://host) required");
+const fill = (v) => v.replaceAll("{API_ORIGIN}", API_ORIGIN).replaceAll("{PROJECT_ID}", PROJECT);
+
 const config = {
   rewrites: (firebaseJson.rewrites || []).map((r) => ({ glob: r.source, path: r.destination })),
   headers: (firebaseJson.headers || []).map((h) => ({
     glob: h.source,
-    headers: Object.fromEntries(h.headers.map(({ key, value }) => [key, value])),
+    headers: Object.fromEntries(h.headers.map(({ key, value }) => [key, fill(value)])),
   })),
 };
 

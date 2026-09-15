@@ -5,6 +5,8 @@ import {
   JUDGMENT_DESCRIPTION,
   JUDGMENT_LABEL,
   JUDGMENT_TONE,
+  RUBRIC_DESCRIPTION,
+  RUBRIC_LABEL,
   STATUS_LABEL,
   STATUS_TONE,
 } from "../lib/labels";
@@ -55,6 +57,16 @@ export function StatusBadge({ status, size = "medium" }: { status: AssessmentSta
   return (
     <Badge tone={STATUS_TONE[status]} variant="weak" size={size}>
       {STATUS_LABEL[status]}
+    </Badge>
+  );
+}
+
+/** 공모전 심사항목의 근거 충실도 배지(QA L9) */
+export function RubricBadge({ label }: { label: JudgmentLabel }) {
+  const tone = label === "conflicting" ? "warning" : label === "confirmed" ? "positive" : label === "possible" ? "informative" : "neutral";
+  return (
+    <Badge tone={tone} variant="weak" size="medium" title={RUBRIC_DESCRIPTION[label]}>
+      {RUBRIC_LABEL[label] ?? label}
     </Badge>
   );
 }

@@ -85,7 +85,7 @@ deploy_pubsub() {
 deploy_web() {
   local api_url; api_url="$(url_of bp-api)"
   ( cd "$ROOT/web" && VITE_API_BASE_URL="$api_url" npm run build )
-  ( cd "$ROOT" && PROJECT_ID="$PROJECT_ID" node infra/hosting-deploy.mjs )
+  ( cd "$ROOT" && PROJECT_ID="$PROJECT_ID" API_ORIGIN="$api_url" node infra/hosting-deploy.mjs )
 }
 
 case "$TARGET" in

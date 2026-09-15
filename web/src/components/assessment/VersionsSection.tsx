@@ -5,7 +5,7 @@ import { getAssessment, listVersions } from "../../api/client";
 import type { Assessment, AssessmentSummary, JudgmentLabel } from "../../api/types";
 import { formatDateTime, formatNumber } from "../../lib/format";
 import { axisText } from "../../lib/labels";
-import { Card, EmptyState, JudgmentBadge, SectionHeader, StatusBadge } from "../common";
+import { Card, EmptyState, JudgmentBadge, RubricBadge, SectionHeader, StatusBadge } from "../common";
 import { Callout } from "../seed/callout";
 import { IconArrowClockwiseLine, IconExclamationmarkCircleFill } from "../seed/icons";
 
@@ -134,7 +134,7 @@ function CompareTables({ current, other }: { current: Assessment; other: Assessm
                             <Text textStyle="t3Medium" color="fg.neutral" whiteSpace="nowrap">
                               {c ? scoreText(c.score, weighted ? c.weight : null) : "없음"}
                             </Text>
-                            {c && <JudgmentBadge label={c.label} />}
+                            {c && <RubricBadge label={c.label} />}
                           </VStack>
                         </td>
                       ))}

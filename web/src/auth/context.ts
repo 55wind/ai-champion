@@ -4,6 +4,8 @@ export interface AuthUser {
   uid: string;
   displayName: string | null;
   email: string | null;
+  /** 이메일 인증 여부. 미인증 계정은 업로드·검증 요청이 거부된다(서버 BP_REQUIRE_VERIFIED_EMAIL). */
+  emailVerified: boolean;
 }
 
 export interface AuthState {
@@ -12,6 +14,10 @@ export interface AuthState {
   user: AuthUser | null;
   signIn: () => Promise<void>;
   signInWithEmail: (email: string, password: string, createAccount: boolean) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
+  resendVerification: () => Promise<void>;
+  /** 인증 메일을 확인한 뒤 사용자 정보와 토큰을 새로 받아 인증 상태를 반영한다. */
+  refreshUser: () => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 

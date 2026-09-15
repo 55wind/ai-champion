@@ -83,6 +83,8 @@ export const AttachmentField = ({
 
 export interface AttachmentDropzoneProps {
   selectLabel?: string;
+  /** 화면에 같은 "파일 선택" 버튼이 여러 개일 때 보조기술에 전달할 고유 이름 */
+  selectAriaLabel?: string;
   dropLabel?: string;
   onRetry?: (
     fileEntry: FileEntry,
@@ -92,6 +94,7 @@ export interface AttachmentDropzoneProps {
 
 export const AttachmentDropzone = ({
   selectLabel = "파일 선택",
+  selectAriaLabel,
   dropLabel = "또는 여기로 드래그해서 업로드",
   onRetry,
 }: AttachmentDropzoneProps) => {
@@ -100,7 +103,13 @@ export const AttachmentDropzone = ({
     <>
       {acceptedFileEntries.length === 0 && (
         <SeedAttachmentInput.Dropzone>
-          <ActionButton variant="neutralWeak" size="small" layout="withText" {...triggerProps}>
+          <ActionButton
+            variant="neutralWeak"
+            size="small"
+            layout="withText"
+            {...triggerProps}
+            aria-label={selectAriaLabel ?? selectLabel}
+          >
             <PrefixIcon svg={<IconArrowUpLine />} />
             {selectLabel}
           </ActionButton>

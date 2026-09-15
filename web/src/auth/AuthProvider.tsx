@@ -1,7 +1,11 @@
+import type { User } from "firebase/auth";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { env } from "../lib/env";
 import { AuthContext, type AuthState, type AuthUser } from "./context";
 import {
+  reloadCurrentUser,
+  resendVerificationEmail,
+  sendResetEmail,
   signInWithEmailPassword,
   signInWithGoogle,
   signOutFirebase,
@@ -10,7 +14,13 @@ import {
 
 const isDev = env.authMode === "dev" || env.useMock;
 
-const DEV_USER: AuthUser = { uid: env.devUser, displayName: "개발 사용자", email: null };
+const DEV_USER: AuthUser = { uid: env.devUser, displayName: "개발 사용자", email: null, emailVerified: true };
+
+function toAuthUser(fbUser: User | null): AuthUser | null {
+  return fbUser
+    ? { uid: fbUser.uid, displayName: fbUser.displayName, email: fbUser.email, emailVerified: fbUser.emailVerified }
+    : null;
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(isDev ? DEV_USER : null);
@@ -21,11 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
     subscribeFirebaseUser((fbUser) => {
-      setUser(
-        fbUser
-          ? { uid: fbUser.uid, displayName: fbUser.displayName, email: fbUser.email }
-          : null,
-      );
+      setUser(toAuthUser(fbUser));
       setLoading(false);
     })
       .then((unsub) => {
@@ -51,6 +57,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithEmail: async (email, password, createAccount) => {
         if (isDev) return;
         await signInWithEmailPassword(email, password, createAccount);
+      },
+      resetPassword: async (email) => {
+        if (isDev) return;
+        await sendResetEmail(email);
+      },
+      resendVerification: async () => {
+        if (isDev) return;
+        await resendVerificationEmail();
+      },
+      refreshUser: async () => {
+        if (isDev) return true;
+        const next = toAuthUser(await reloadCurrentUser());
+        setUser(next);
+        return !!next?.emailVerified;
       },
       signOut: async () => {
         if (isDev) return;

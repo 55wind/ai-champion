@@ -1,7 +1,8 @@
 import { Box, HStack, Text, VStack } from "@seed-design/react";
 import type { ContestSource, CriterionEvaluation, JudgeProfile, JudgeReview, RubricSpec } from "../../api/types";
 import { formatNumber } from "../../lib/format";
-import { BulletList, Card, EmptyState, JudgmentBadge, Quote, SectionHeader, Tag } from "../common";
+import { SCORE_POLICY_TEXT } from "../../lib/labels";
+import { BulletList, Card, EmptyState, Quote, RubricBadge, SectionHeader, Tag } from "../common";
 import { Callout } from "../seed/callout";
 import { IconExclamationmarkCircleFill, IconInfoCircleFill } from "../seed/icons";
 import { ExternalLink } from "./EvidenceSection";
@@ -68,7 +69,7 @@ function JudgeReviewItem({
                 {formatNumber(review.score)}
               </Text>
             )}
-            <JudgmentBadge label={review.label} />
+            <RubricBadge label={review.label} />
           </HStack>
         </HStack>
         {review.rationale && (
@@ -175,7 +176,7 @@ function CriterionCard({
                 {c.score === null ? "채점 보류" : `${formatNumber(c.score)} / ${formatNumber(c.weight)}`}
               </Text>
             )}
-            <JudgmentBadge label={c.label} />
+            <RubricBadge label={c.label} />
           </HStack>
         </HStack>
         {hasWeight && c.score !== null && c.weight ? <ScoreBar score={c.score} weight={c.weight} /> : null}
@@ -281,7 +282,7 @@ export function RubricSection({
           tone="informative"
           prefixIcon={<IconInfoCircleFill />}
           title="공식 배점 기준"
-          description="요강에 명시된 심사항목과 배점만 사용했어요. 실제 심사 결과를 보장하지 않으며, 수상 가능성은 예측하지 않아요."
+          description={`요강에 명시된 심사항목과 배점만 사용했어요. ${SCORE_POLICY_TEXT} 실제 심사 결과를 보장하지 않으며, 수상 가능성은 예측하지 않아요.`}
         />
       ) : (
         <Callout
@@ -323,7 +324,8 @@ export function RubricSection({
             </HStack>
             <ScoreBar score={total} weight={totalWeight || 1} />
             <Text textStyle="t2Regular" color="fg.neutralSubtle">
-              항목별 모의 점수의 단순 합이며, 아이디어의 유일성이나 수상 확률을 뜻하지 않아요.
+              반올림된 항목별 모의 점수의 단순 합이며, 아이디어의 유일성이나 수상 확률을 뜻하지 않아요. 배지는 점수와 별개로
+              판단 근거가 얼마나 충분한지를 뜻해요.
             </Text>
           </VStack>
         </Card>

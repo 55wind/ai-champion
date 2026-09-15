@@ -4,7 +4,7 @@ import { formatDate } from "../../lib/format";
 import { IDEA_AXES, SCOPE_LABEL } from "../../lib/labels";
 import { BulletList, Card, ChipList, EmptyState, KeyValue, SectionHeader } from "../common";
 import { Callout } from "../seed/callout";
-import { IconExclamationmarkCircleFill } from "../seed/icons";
+import { IconExclamationmarkCircleFill, IconInfoCircleFill } from "../seed/icons";
 
 export function IdeaSpecSection({ assessment }: { assessment: Assessment }) {
   const spec = assessment.idea_spec;
@@ -54,6 +54,21 @@ export function IdeaSpecSection({ assessment }: { assessment: Assessment }) {
                 );
               })}
             </VStack>
+          )}
+          {spec && (spec.user_evidence?.length ?? 0) > 0 && (
+            <Callout
+              tone="informative"
+              prefixIcon={<IconInfoCircleFill />}
+              title="사용자 제공 근거 · 외부 검증 안 됨"
+              description={
+                <VStack gap="x1">
+                  <BulletList items={spec.user_evidence ?? []} />
+                  <span>
+                    입력하신 자료는 판단에 반영하지만, 외부에서 확인되지 않아 이것만으로는 &lsquo;확인됨&rsquo;으로 판단하지 않아요.
+                  </span>
+                </VStack>
+              }
+            />
           )}
           {spec && spec.missing_or_ambiguous.length > 0 && (
             <Callout

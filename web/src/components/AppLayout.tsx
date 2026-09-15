@@ -2,29 +2,12 @@ import { ActionButton, Box, HStack, Text } from "@seed-design/react";
 import { Link, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/context";
 import { env } from "../lib/env";
+import { BrandLogo } from "./BrandLogo";
+import { EmailVerificationBanner } from "./EmailVerificationBanner";
 import { Callout } from "./seed/callout";
 import { IconInfoCircleFill } from "./seed/icons";
 
 export const CONTENT_MAX_WIDTH = "960px";
-
-function BrandMark() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden>
-      <rect width="28" height="28" rx="8" fill="var(--seed-color-bg-brand-solid)" />
-      <text
-        x="14"
-        y="19.5"
-        textAnchor="middle"
-        fontSize="16"
-        fontWeight="800"
-        fontFamily="var(--seed-font-family)"
-        fill="var(--seed-color-palette-static-white)"
-      >
-        B
-      </text>
-    </svg>
-  );
-}
 
 export function AppLayout() {
   const { user, mode, signOut } = useAuth();
@@ -42,12 +25,7 @@ export function AppLayout() {
           gap="x3"
         >
           <Link to="/" className="bp-card-link" aria-label="브레인파트너 홈">
-            <HStack gap="x2" align="center">
-              <BrandMark />
-              <Text textStyle="t5Bold" color="fg.neutral">
-                브레인파트너
-              </Text>
-            </HStack>
+            <BrandLogo />
           </Link>
           <HStack gap="x2" align="center">
             {user && (
@@ -82,6 +60,7 @@ export function AppLayout() {
             />
           </Box>
         )}
+        <EmailVerificationBanner />
         <Outlet />
       </Box>
     </>

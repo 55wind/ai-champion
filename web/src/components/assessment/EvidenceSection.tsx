@@ -78,6 +78,11 @@ export function EvidenceCard({ ev }: { ev: Evidence }) {
                 · {ev.source_name}
               </Text>
             </HStack>
+            {ev.classification_note && (
+              <Text textStyle="t2Regular" color="fg.neutralSubtle">
+                유형 분류: {ev.classification_note}
+              </Text>
+            )}
           </VStack>
           <VerificationBadge status={ev.verification_status} />
         </HStack>

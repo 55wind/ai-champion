@@ -51,6 +51,29 @@ export const JUDGMENT_DESCRIPTION: Record<JudgmentLabel, string> = {
   search_incomplete: "검색 소스 장애나 호출 제한이 발생함",
 };
 
+/**
+ * 공모전 심사항목용 용어(QA L9). 점수와 별개로 '판단 근거가 얼마나 충분한지'를 뜻한다.
+ * 출처별 판단의 '확인됨/가능성 있음'과 섞이지 않게 분리한다.
+ */
+export const RUBRIC_LABEL: Record<JudgmentLabel, string> = {
+  confirmed: "근거 충분",
+  possible: "근거 일부",
+  insufficient_evidence: "근거 부족",
+  conflicting: "심사위원 상충",
+  search_incomplete: "검색 불완전",
+};
+
+export const RUBRIC_DESCRIPTION: Record<JudgmentLabel, string> = {
+  confirmed: "심사위원이 요강 문구 충족을 판단할 근거가 충분하다고 봤어요. 점수의 높고 낮음과는 별개예요.",
+  possible: "일부 근거는 있지만 판단에 필요한 자료가 더 있으면 좋아요.",
+  insufficient_evidence: "판단에 필요한 자료가 부족해 점수를 매기지 않았어요.",
+  conflicting: "심사위원 판단이 재검토 후에도 크게 달라 점수를 표시하지 않아요.",
+  search_incomplete: "검색이 완전하지 않아 판단이 제한됐어요.",
+};
+
+export const SCORE_POLICY_TEXT =
+  "항목 점수는 심사위원 점수의 산술 평균을 소수 첫째 자리에서 반올림한 값이에요(예: 15와 15.5 → 15.3).";
+
 export const JUDGMENT_LABEL_ORDER: JudgmentLabel[] = [
   "confirmed",
   "possible",

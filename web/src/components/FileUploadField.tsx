@@ -82,7 +82,10 @@ export function FileUploadField({ label, description, purpose, extensions, onCha
         }
       }}
     >
-      <AttachmentDropzone onRetry={(entry, { updateFileEntryStatus }) => void runUpload(entry, updateFileEntryStatus)} />
+      <AttachmentDropzone
+        selectAriaLabel={`${label} 선택`}
+        onRetry={(entry, { updateFileEntryStatus }) => void runUpload(entry, updateFileEntryStatus)}
+      />
     </AttachmentField>
   );
 }

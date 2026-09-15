@@ -37,9 +37,36 @@ export async function signInWithEmailPassword(
   createAccount: boolean,
 ): Promise<void> {
   const auth = await getFirebaseAuth();
-  const { createUserWithEmailAndPassword, signInWithEmailAndPassword } = await import("firebase/auth");
-  if (createAccount) await createUserWithEmailAndPassword(auth, email, password);
-  else await signInWithEmailAndPassword(auth, email, password);
+  const { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword } = await import(
+    "firebase/auth"
+  );
+  if (createAccount) {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    await sendEmailVerification(cred.user);
+  } else {
+    await signInWithEmailAndPassword(auth, email, password);
+  }
+}
+
+export async function sendResetEmail(email: string): Promise<void> {
+  const auth = await getFirebaseAuth();
+  const { sendPasswordResetEmail } = await import("firebase/auth");
+  await sendPasswordResetEmail(auth, email);
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  const auth = await getFirebaseAuth();
+  const { sendEmailVerification } = await import("firebase/auth");
+  if (auth.currentUser) await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadCurrentUser(): Promise<User | null> {
+  const auth = await getFirebaseAuth();
+  const user = auth.currentUser;
+  if (!user) return null;
+  await user.reload();
+  await user.getIdToken(true); // email_verified 클레임을 새 토큰에 반영
+  return auth.currentUser;
 }
 
 export async function signOutFirebase(): Promise<void> {

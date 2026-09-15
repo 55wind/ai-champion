@@ -32,18 +32,22 @@ export const CheckboxGroup = React.forwardRef<HTMLDivElement, CheckboxGroupProps
     ref,
   ) => {
     const [variantProps, restProps] = checkboxGroup.splitVariantProps(props);
+    const labelId = React.useId();
     return (
       <SeedFieldset.Root ref={ref} {...restProps}>
         {(label || indicator) && (
           <SeedFieldset.Header>
-            <SeedFieldset.Label weight={labelWeight}>
+            <SeedFieldset.Label weight={labelWeight} id={labelId}>
               {label}
               {showRequiredIndicator && <SeedFieldset.RequiredIndicator />}
               {indicator && <SeedFieldset.IndicatorText>{indicator}</SeedFieldset.IndicatorText>}
             </SeedFieldset.Label>
           </SeedFieldset.Header>
         )}
-        <SeedCheckbox.Group {...variantProps}>{children}</SeedCheckbox.Group>
+        {/* role="group" 요소에 화면에 보이는 그룹 이름을 연결한다(QA L7) */}
+        <SeedCheckbox.Group {...variantProps} aria-labelledby={label ? labelId : undefined}>
+          {children}
+        </SeedCheckbox.Group>
         {(description || errorMessage) && (
           <SeedFieldset.Footer>
             {description &&
