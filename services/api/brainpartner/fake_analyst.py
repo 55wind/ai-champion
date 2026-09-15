@@ -127,18 +127,20 @@ def contest_choice(p: dict, _role: str) -> dict:
 
 
 def judge_panel(p: dict, _role: str) -> dict:
+    roles = {"A": ("실무 전문가", "요강 문구 충족 여부"), "B": ("검증 심사위원", "근거의 충분성"), "C": ("사용자 관점 심사위원", "현장 적용성")}
     judges = []
     for c in p["rubric"]["criteria"]:
-        judges.append({"criterion": c["name"], "seat": "A", "name": f"심사위원 A · {c['name']} 실무 전문가",
-                       "expertise": f"{c['name']} 실무", "perspective": "요강 문구 충족 여부", "focus_points": [c.get("quoted_text") or c["name"]]})
-        judges.append({"criterion": c["name"], "seat": "B", "name": f"심사위원 B · {c['name']} 검증 심사위원",
-                       "expertise": "근거 검증", "perspective": "근거의 충분성", "focus_points": ["정량 근거"]})
+        for seat in p["seats"].get(c["name"], ["A", "B"]):
+            title, perspective = roles[seat]
+            judges.append({"criterion": c["name"], "seat": seat, "name": f"심사위원 {seat} · {c['name']} {title}",
+                           "expertise": f"{c['name']} {title}", "perspective": perspective,
+                           "focus_points": [c.get("quoted_text") or c["name"]]})
     return {"judges": judges}
 
 
 def judge_review(p: dict, _role: str) -> dict:
     w = p["criterion"].get("weight")
-    ratio = 0.6 if p["seat"] == "A" else 0.5
+    ratio = {"A": 0.6, "B": 0.55, "C": 0.58}[p["seat"]]
     return {
         "label": "possible", "score": round(w * ratio, 1) if w else None,
         "rationale": f"{p['judge']['name']}: 요강 문구 대비 부분 충족.",

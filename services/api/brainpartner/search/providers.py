@@ -11,16 +11,16 @@ from __future__ import annotations
 import logging
 import re
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 import httpx
 
-from .. import net
+from .. import net, usage
 from ..config import Settings
 from ..llm import LLM, RateLimited
 from ..models import SourceCoverage, SourceType
 from .base import Candidate
+from ..usage import ContextThreadPool
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ class KiprisProvider:
         try:
             with httpx.Client(timeout=self.settings.search_timeout_s) as c:
                 for q in queries:
+                    usage.track("kipris_requests")
                     r = c.get(
                         self.ENDPOINT,
                         params={
@@ -126,6 +127,7 @@ class OpenAlexProvider:
                     params = {"search": q, "per-page": self.settings.max_results_per_query}
                     if self.settings.openalex_mailto:
                         params["mailto"] = self.settings.openalex_mailto
+                    usage.track("openalex_requests")
                     r = c.get(self.ENDPOINT, params=params)
                     if r.status_code == 429:
                         cov.status = "rate_limited"
@@ -222,7 +224,7 @@ class GroundedWebProvider:
                     cov.status = "failed"
             seen: set[str] = set()
             uniq = [h for h in hits if not (h[0] in seen or seen.add(h[0]))]
-            with ThreadPoolExecutor(max_workers=6) as ex:
+            with ContextThreadPool(max_workers=6) as ex:
                 for cand in ex.map(lambda h: self._materialize(*h), uniq[: self.settings.max_candidates_per_source * 2]):
                     if cand:
                         out.setdefault(cand.identifier, cand)

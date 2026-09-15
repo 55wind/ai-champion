@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from statistics import median
 
-from .analyst import AxisJudgmentOut, CriterionOut
+from .analyst import AxisJudgmentOut
 from .models import DisagreementMetrics
 
 # 라벨 간 거리: confirmed/possible은 인접, insufficient/search_incomplete는 '판단 불가' 계열
@@ -32,11 +32,17 @@ def jaccard(a: list[str], b: list[str]) -> float | None:
     return len(sa & sb) / len(sa | sb)
 
 
+def score_conflict_points(weights: dict[str, float | None], total_ratio: float) -> float | None:
+    """심사위원 간 점수 차가 이 값(점) 이상이면 충돌. 총 배점 대비 비율로 정해 배점이 큰 항목의 차이를 더 민감하게 잡는다."""
+    total = sum(w for w in weights.values() if w)
+    return max(1.0, total * total_ratio) if total else None
+
+
 def measure(
     judge: list[AxisJudgmentOut], critic: list[AxisJudgmentOut],
-    rubric_judge: list[CriterionOut], rubric_critic: list[CriterionOut],
-    weights: dict[str, float | None], score_threshold: float,
+    reviews: list[dict], weights: dict[str, float | None], total_ratio: float,
 ) -> tuple[DisagreementMetrics, list[dict]]:
+    """reviews: 심사위원별 심사 결과(criterion, seat, label, score, deductions)."""
     conflicts: list[dict] = []
     jb = {j.axis: j for j in judge}
     cb = {j.axis: j for j in critic}
@@ -55,20 +61,31 @@ def measure(
                 "judge_evidence": a.evidence_keys, "critic_evidence": b.evidence_keys,
             })
 
-    rj = {r.criterion: r for r in rubric_judge}
-    rc = {r.criterion: r for r in rubric_critic}
+    threshold = score_conflict_points(weights, total_ratio)
+    by_criterion: dict[str, list[dict]] = {}
+    for r in reviews:
+        by_criterion.setdefault(r["criterion"], []).append(r)
     normalized_diffs = []
-    for name in sorted(set(rj) & set(rc)):
-        a, b = rj[name], rc[name]
+    for name, group in by_criterion.items():
+        if len(group) < 2:
+            continue
         w = weights.get(name)
-        if w and a.score is not None and b.score is not None:
-            d = abs(a.score - b.score) / w
-            normalized_diffs.append(d)
-            if d > score_threshold:
-                conflicts.append({"kind": "criterion", "axis": name, "judge_score": a.score, "critic_score": b.score,
-                                  "judge_deductions": a.deductions, "critic_deductions": b.deductions})
-        elif label_conflict(a.label, b.label):
-            conflicts.append({"kind": "criterion", "axis": name, "judge_label": a.label, "critic_label": b.label})
+        scores = [r["score"] for r in group if r.get("score") is not None]
+        labels = [r["label"] for r in group]
+        detail = {
+            "kind": "criterion", "axis": name, "weight": w,
+            "by_seat": {r["seat"]: {"label": r["label"], "score": r.get("score"), "deductions": r.get("deductions", [])} for r in group},
+        }
+        label_clash = any(label_conflict(x, y) for i, x in enumerate(labels) for y in labels[i + 1:])
+        if w and len(scores) >= 2:
+            spread = max(scores) - min(scores)
+            normalized_diffs.append(spread / w)
+            if (threshold is not None and spread >= threshold) or label_clash:
+                conflicts.append({**detail, "score_spread": spread, "threshold_points": threshold})
+        elif label_clash:
+            conflicts.append(detail)
+    # 재심사는 배점이 큰 항목부터(§ 배점 비중 반영)
+    conflicts.sort(key=lambda c: -(c.get("weight") or 0) if c["kind"] == "criterion" else 1)
 
     mad = None
     if normalized_diffs:

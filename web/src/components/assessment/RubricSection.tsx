@@ -13,7 +13,9 @@ const SOURCE_KIND_LABEL: Record<ContestSource["kind"], string> = {
   url_context: "모델이 읽은 페이지",
 };
 
-function SeatMark({ seat }: { seat: "A" | "B" }) {
+const SEAT_BG = { A: "bg.brandSolid", B: "bg.neutralInverted", C: "bg.informativeSolid" } as const;
+
+function SeatMark({ seat }: { seat: "A" | "B" | "C" }) {
   return (
     <Box
       as="span"
@@ -24,7 +26,7 @@ function SeatMark({ seat }: { seat: "A" | "B" }) {
       height="28px"
       flexShrink={0}
       borderRadius="full"
-      bg={seat === "A" ? "bg.brandSolid" : "bg.neutralInverted"}
+      bg={SEAT_BG[seat]}
       aria-hidden
     >
       <Text textStyle="t3Bold" color="palette.staticWhite">
@@ -155,9 +157,15 @@ function CriterionCard({
             <Text as="h3" textStyle="t5Bold" color="fg.neutral">
               {c.criterion}
             </Text>
-            {hasWeight && (
+            {(hasWeight || reviews.length > 0) && (
               <Text textStyle="t3Regular" color="fg.neutralSubtle">
-                공식 배점 {formatNumber(c.weight)}점
+                {[
+                  hasWeight ? `공식 배점 ${formatNumber(c.weight)}점` : null,
+                  hasWeight && c.weight_share != null ? `비중 ${Math.round(c.weight_share * 100)}%` : null,
+                  reviews.length > 0 ? `심사위원 ${c.panel_size || reviews.length}명` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
             )}
           </VStack>
@@ -286,8 +294,9 @@ export function RubricSection({
 
       {judgePanel.length > 0 && (
         <Text as="p" textStyle="t3Regular" color="fg.neutralMuted">
-          요강의 심사항목마다 원문 문구에 맞춰 관점이 다른 심사위원 2명을 구성했고, 각 심사위원은 서로의 결과를 보지 않고
-          자기 항목만 심사했어요. 두 심사위원의 판단이 크게 다르면 재검토 후에도 남는 차이를 &lsquo;평가 상충&rsquo;으로 표시해요.
+          요강의 심사항목마다 원문 문구에 맞춰 관점이 다른 심사위원을 구성했어요. 배점 비중이 상대적으로 큰 항목은 3명, 나머지는
+          2명이 서로의 결과를 보지 않고 자기 항목만 심사해요. 심사위원 간 점수 차가 총 배점의 5% 이상이면 배점이 큰 항목부터
+          다시 심사하고, 그래도 남는 차이는 &lsquo;평가 상충&rsquo;으로 표시해요.
         </Text>
       )}
 

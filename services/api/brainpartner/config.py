@@ -69,7 +69,14 @@ class Settings(BaseSettings):
 
     # 재평가 (§7.3)
     max_reconcile_rounds: int = 2
-    score_conflict_threshold: float = 0.25  # 배점 대비 평가자 점수 차 비율
+    # 심사위원 간 점수 차가 '총 배점 × 비율' 이상이면 충돌(100점 만점이면 5점). 배점이 큰 항목일수록 민감해진다.
+    score_conflict_total_ratio: float = 0.05
+    # 배점 비중이 절대 기준(25%) 이상이면서 항목 평균 비중의 1.25배 이상인 '상대적으로 큰' 항목은 심사위원 3명(A·B·C), 그 외 2명.
+    # 예) 40/20/20/20 → 40점 항목만 3명, 20×5 → 모두 2명, 40/30/30 → 모두 2명(고르게 분포)
+    panel_three_seat_share: float = 0.25
+    panel_three_seat_relative: float = 1.25
+    # 재평가 라운드마다 다시 심사할 심사항목 수 상한(배점 큰 순)
+    max_recheck_criteria: int = 3
 
     @property
     def allowed_ext_set(self) -> set[str]:

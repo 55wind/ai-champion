@@ -142,6 +142,89 @@ def test_rubric_with_weights_scores_within_bounds(tmp_path):
     assert out.rubric_spec.sources[0].kind == "upload"
 
 
+def _write_contest(storage, tenant, text):
+    up = storage.sign_upload(tenant, "contest", "c.md", "md")
+    name = up["object_uri"].removeprefix("local://")
+    (storage.root / name).parent.mkdir(parents=True, exist_ok=True)
+    (storage.root / name).write_text(text, encoding="utf-8")
+    return up["object_uri"]
+
+
+def test_seat_count_follows_weight_share(tmp_path):
+    _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    uri = _write_contest(storage, "t1", "# 공모전\n- 창의성 (40점)\n- 실현가능성 (20점)\n- 사회적가치 (20점)\n- 완성도 (20점)\n")
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "contest": {"file": uri}, "analysis_scope": ["patent"]}))
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+
+    by_name = {r.criterion: r for r in out.rubric_evaluation}
+    assert by_name["창의성"].panel_size == 3 and sorted(v.seat for v in by_name["창의성"].reviews) == ["A", "B", "C"]
+    assert by_name["창의성"].weight_share == pytest.approx(0.4)
+    for name in ("실현가능성", "사회적가치", "완성도"):
+        assert by_name[name].panel_size == 2
+    assert len(out.judge_panel) == 9
+
+
+def test_even_weights_keep_two_judges(tmp_path):
+    _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    uri = _write_contest(storage, "t1", "# 공모전\n- 창의성 (40점)\n- 실현가능성 (30점)\n- 사회적가치 (30점)\n")
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "contest": {"file": uri}, "analysis_scope": ["patent"]}))
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+    assert all(r.panel_size == 2 for r in out.rubric_evaluation)
+
+
+def test_point_spread_conflict_rechecks_heavy_criterion_only(tmp_path):
+    from brainpartner.analyst import JudgeReviewOut
+    from brainpartner.fake_analyst import judge_review
+
+    _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    calls: list[tuple[str, str]] = []
+
+    def spread(p, role):
+        out = judge_review(p, role)
+        name, seat = p["criterion"]["name"], p["seat"]
+        calls.append((name, seat))
+        # 40점 항목: 24 / 18 / 22 → 6점 차(총 100점 × 5% = 5점 이상) → 충돌
+        # 20점 항목: 12 / 8 → 4점 차 → 충돌 아님(배점 대비로는 20%지만 절대 점수 차가 작음)
+        table = {"창의성": {"A": 24, "B": 18, "C": 22}, "실현가능성": {"A": 12, "B": 8}}
+        if name in table:
+            out["score"] = table[name][seat]
+        return out
+
+    pipe.llm.register(JudgeReviewOut, spread)
+    uri = _write_contest(storage, "t1", "# 공모전\n- 창의성 (40점)\n- 실현가능성 (20점)\n- 사회적가치 (20점)\n- 완성도 (20점)\n")
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "contest": {"file": uri}, "analysis_scope": ["patent"]}))
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+
+    by_name = {r.criterion: r for r in out.rubric_evaluation}
+    assert by_name["창의성"].label == "conflicting" and by_name["창의성"].score is None
+    assert by_name["실현가능성"].label != "conflicting" and by_name["실현가능성"].score == 10.0
+    rechecks = [e.detail for e in out.audit if e.event.startswith("recheck_round_")]
+    assert rechecks and all(d == "창의성" for d in rechecks)
+    # 1차 심사 9건 + 재심사 라운드마다 창의성 3건만
+    first_round = calls[:9]
+    assert len({c for c in first_round}) == 9
+    assert all(name == "창의성" for name, _ in calls[9:])
+
+
+def test_usage_is_metered_across_worker_threads(tmp_path):
+    from brainpartner import usage
+
+    class CountingProvider(StaticProvider):
+        def search(self, queries):
+            usage.track("kipris_requests", len(queries))
+            return super().search(queries)
+
+    _, store, _, pipe = make_pipeline(tmp_path, [CountingProvider("kipris", "patent", [patent()])])
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "analysis_scope": ["patent"]}))
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+    assert out.usage.kipris_requests >= 1
+    assert store.get(a.assessment_id).usage.kipris_requests == out.usage.kipris_requests
+
+
 def test_structured_output_schemas_avoid_gemini_unsupported_constraints():
     """Gemini는 객체 배열의 maxItems를 거부한다(400 INVALID_ARGUMENT, 2026-09-15 확인)."""
     from brainpartner import analyst

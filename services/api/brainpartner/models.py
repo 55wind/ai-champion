@@ -33,6 +33,7 @@ JudgmentLabel = Literal[
     "confirmed", "possible", "insufficient_evidence", "conflicting", "search_incomplete"
 ]
 VerificationStatus = Literal["verified", "failed", "unavailable"]
+Seat = Literal["A", "B", "C"]  # 배점 비중이 큰 심사항목은 C석까지 배치
 
 
 class AssessmentStatus(str, Enum):
@@ -168,7 +169,7 @@ class JudgeProfile(Strict):
 
     judge_id: str
     criterion: str
-    seat: Literal["A", "B"]
+    seat: Seat
     name: str
     expertise: str
     perspective: str
@@ -178,7 +179,7 @@ class JudgeProfile(Strict):
 
 class JudgeReview(Strict):
     judge_id: str
-    seat: Literal["A", "B"]
+    seat: Seat
     label: JudgmentLabel
     score: float | None = None
     rationale: str = ""
@@ -197,6 +198,8 @@ class CriterionEvaluation(Strict):
     quoted_text: str = ""
     evaluator_scores: dict[str, float | None] = {}
     reviews: list[JudgeReview] = []
+    weight_share: float | None = None  # 전체 배점 대비 비중(0~1)
+    panel_size: int = 0
 
 
 class ImprovementItem(Strict):
@@ -229,6 +232,27 @@ class AuditEntry(Strict):
     stage: str
     event: str
     detail: str = ""
+
+
+class ModelUsage(Strict):
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    thinking_tokens: int = 0
+
+
+class UsageStats(Strict):
+    """검증 1건의 외부 호출량. 비용 산정(docs/cost-estimate.md)의 실측 근거."""
+
+    models: dict[str, ModelUsage] = {}
+    grounding_queries: int = 0  # Google 검색 그라운딩 요청 수
+    url_context_calls: int = 0
+    embedding_calls: int = 0
+    embedding_chars: int = 0
+    kipris_requests: int = 0
+    openalex_requests: int = 0
+    page_fetches: int = 0
+    parser_calls: int = 0
 
 
 class StageProgress(Strict):
@@ -267,6 +291,7 @@ class Assessment(Strict):
     error: str | None = None
     models_used: dict[str, str] = {}
     report_uri: str | None = None
+    usage: UsageStats = UsageStats()
     lease_expires_at: datetime | None = None
     attempts: int = 0
 

@@ -92,6 +92,9 @@ def html_to_text(html: bytes | str) -> tuple[str, str, str, str | None]:
 
 def fetch(url: str, timeout: float = 15.0, max_redirects: int = 5) -> FetchResult:
     """리다이렉트를 수동으로 따라가며 매 hop마다 호스트를 검사한다."""
+    from . import usage
+
+    usage.track("page_fetches")
     current = url
     with httpx.Client(timeout=timeout, headers={"User-Agent": USER_AGENT}, follow_redirects=False) as c:
         for _ in range(max_redirects + 1):

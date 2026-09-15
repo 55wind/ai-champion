@@ -94,6 +94,9 @@ class DocumentParser:
         token = self._id_token(self.settings.parser_url)
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        from . import usage
+
+        usage.track("parser_calls")
         r = httpx.post(f"{self.settings.parser_url.rstrip('/')}/parse", content=data, headers=headers, timeout=120)
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         if r.status_code != 200 or not body.get("success"):

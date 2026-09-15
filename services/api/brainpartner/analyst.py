@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .llm import LLM, untrusted
-from .models import IdeaSpec, RubricSpec
+from .models import IdeaSpec, RubricSpec, Seat
 
 Label = Literal["confirmed", "possible", "insufficient_evidence", "conflicting", "search_incomplete"]
 
@@ -80,7 +80,7 @@ class ContestDocumentChoiceOut(BaseModel):
 
 class JudgePersonaOut(BaseModel):
     criterion: str
-    seat: Literal["A", "B"]
+    seat: Seat
     name: str = Field(max_length=60, description="예: '심사위원 A · 임베디드 제품화 전문가'")
     expertise: str = Field(max_length=200)
     perspective: str = Field(max_length=300, description="이 심사항목을 볼 때의 관점")
@@ -222,23 +222,30 @@ class Analyst:
             {"page_text": page_text, "links": links},
         )
 
-    def build_judge_panel(self, rubric: RubricSpec, contest_excerpt: str) -> JudgePanelOut:
+    def build_judge_panel(self, rubric: RubricSpec, contest_excerpt: str, seats: dict[str, list[str]]) -> JudgePanelOut:
+        """seats: 심사항목명 → 배치할 좌석(배점 비중에 따라 파이프라인이 결정)."""
+        items = [
+            {**c.model_dump(), "seats": seats.get(c.name, ["A", "B"])}
+            for c in rubric.criteria
+        ]
         prompt = (
-            "공모전 요강의 심사항목마다 서로 관점이 다른 심사위원 2명(seat A, seat B)을 설계하라. "
+            "공모전 요강의 심사항목마다 주어진 seats 수만큼 서로 관점이 다른 심사위원을 설계하라. "
+            "배점 비중이 큰 항목은 심사위원이 3명(A·B·C)이다. "
             "각 심사위원의 전문 분야·관점·확인 포인트는 반드시 해당 심사항목의 요강 문구와 공모전 성격에서 도출하라. "
             "요강에 없는 심사항목을 만들지 말고, criterion에는 주어진 항목명을 그대로 써라. "
-            "A는 그 항목을 가장 직접적으로 판단할 실무·도메인 전문가, B는 같은 항목을 다른 각도(사업성·사용자·기술 검증 등)에서 엄격하게 보는 심사위원으로 한다. "
+            "A는 그 항목을 가장 직접적으로 판단할 실무·도메인 전문가, B는 같은 항목을 다른 각도(사업성·기술 검증 등)에서 엄격하게 보는 심사위원, "
+            "C는 실제 사용자·수혜자·현장 적용 관점에서 요강 문구의 충족 여부를 확인하는 심사위원으로 한다. "
             "실존 인물을 흉내 내지 마라.\n\n"
-            f"공모전: {rubric.contest_title}\n심사항목(JSON): {json.dumps([c.model_dump() for c in rubric.criteria], ensure_ascii=False)}\n\n"
+            f"공모전: {rubric.contest_title}\n심사항목(JSON): {json.dumps(items, ensure_ascii=False)}\n\n"
             + untrusted("contest_document", contest_excerpt, 15000)
         )
         return self.llm.generate(
             "structure", BASE_SYSTEM, prompt, JudgePanelOut,
-            {"rubric": rubric.model_dump()},
+            {"rubric": rubric.model_dump(), "seats": seats},
         )
 
     def review_criterion(
-        self, seat: Literal["A", "B"], judge: dict, criterion: dict, idea: IdeaSpec, evidence: list[dict],
+        self, seat: Seat, judge: dict, criterion: dict, idea: IdeaSpec, evidence: list[dict],
         team_context: str, description: str, dispute_notes: str = "",
     ) -> JudgeReviewOut:
         weight = criterion.get("weight")
@@ -257,7 +264,8 @@ class Analyst:
             + (f"\n\n이전 심사에서 제기된 쟁점(참고): {dispute_notes}" if dispute_notes else "")
         )
         return self.llm.generate(
-            "judge" if seat == "A" else "critic", BASE_SYSTEM, prompt, JudgeReviewOut,
+            # A·C는 고성능 판단 모델, B는 다른 계열 모델로 같은 오류의 반복을 줄인다(§8.1).
+            "critic" if seat == "B" else "judge", BASE_SYSTEM, prompt, JudgeReviewOut,
             {"seat": seat, "judge": judge, "criterion": criterion, "idea": idea.model_dump(),
              "evidence": evidence, "team_context": team_context},
         )

@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from . import net
 from .models import Evidence, utcnow
 from .rerank import canonical_key
 from .search.base import Candidate
+from .usage import ContextThreadPool
 
 
 def _norm(s: str) -> str:
@@ -53,7 +53,7 @@ def run_gate(
     def access(ev: Evidence) -> str:
         return check_access(ev.url) if check_http else "not_checked"
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ContextThreadPool(max_workers=8) as ex:
         statuses = list(ex.map(access, evidence))
 
     seen_docs: dict[str, str] = {}

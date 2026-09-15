@@ -16,6 +16,7 @@ from typing import Callable, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from . import usage
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -126,6 +127,7 @@ class GeminiLLM:
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
             ))
+            usage.track_llm_response(model, resp)
             text = resp.text or ""
             try:
                 return schema.model_validate(json.loads(text))
@@ -137,7 +139,7 @@ class GeminiLLM:
     def embed(self, texts: list[str]) -> list[list[float]]:
         from google.genai import types
 
-        from concurrent.futures import ThreadPoolExecutor
+        from .usage import ContextThreadPool
 
         cfg = types.EmbedContentConfig(output_dimensionality=768)
 
@@ -146,10 +148,12 @@ class GeminiLLM:
             resp = self._call(lambda: self.client.models.embed_content(
                 model=self.settings.model_embedding, contents=text or " ", config=cfg
             ))
+            usage.track("embedding_calls")
+            usage.track("embedding_chars", len(text or " "))
             embs = resp.embeddings or []
             return list(embs[0].values or []) if embs else []
 
-        with ThreadPoolExecutor(max_workers=self.settings.llm_max_concurrency) as ex:
+        with ContextThreadPool(max_workers=self.settings.llm_max_concurrency) as ex:
             out = list(ex.map(one, texts))
         if len(out) != len(texts):
             raise LLMError("임베딩 개수가 입력과 다릅니다.")
@@ -168,6 +172,8 @@ class GeminiLLM:
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             ),
         ), sem=self._search_sem)
+        usage.track_llm_response(self.settings.model_search_grounding, resp)
+        usage.track("grounding_queries")
         return self._grounding_results(resp)
 
     def read_url(self, url: str, instruction: str) -> tuple[str, list[str]]:
@@ -185,6 +191,8 @@ class GeminiLLM:
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             ),
         ), sem=self._search_sem)
+        usage.track_llm_response(self.settings.model_structure, resp)
+        usage.track("url_context_calls")
         fetched: list[str] = []
         for cand in resp.candidates or []:
             meta = getattr(cand, "url_context_metadata", None)

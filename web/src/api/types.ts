@@ -78,7 +78,7 @@ export interface RubricSpec {
 export interface JudgeProfile {
   judge_id: string;
   criterion: string;
-  seat: "A" | "B";
+  seat: "A" | "B" | "C";
   name: string;
   expertise: string;
   perspective: string;
@@ -88,7 +88,7 @@ export interface JudgeProfile {
 
 export interface JudgeReview {
   judge_id: string;
-  seat: "A" | "B";
+  seat: "A" | "B" | "C";
   label: JudgmentLabel;
   score: number | null;
   rationale: string;
@@ -147,6 +147,9 @@ export interface CriterionEvaluation {
   evaluator_scores: Record<string, number | null>;
   /** 심사위원별 독립 심사 결과 (이전 결과에는 없음) */
   reviews?: JudgeReview[];
+  /** 전체 배점 대비 비중 0~1 */
+  weight_share?: number | null;
+  panel_size?: number;
 }
 
 export interface ImprovementItem {

@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Callable
 
-from .analyst import Analyst, AxisJudgmentOut, CriterionOut
+from .analyst import Analyst, AxisJudgmentOut
 from .config import Settings
 from .contest import ContestAnalyzer
 from .disagreement import measure
@@ -42,6 +41,7 @@ from .search.base import Candidate
 from .search.providers import build_providers
 from .storage import BlobStorage
 from .store import AssessmentStore
+from .usage import ContextThreadPool, UsageMeter, metering
 from .verify import run_gate
 
 log = logging.getLogger(__name__)
@@ -99,7 +99,12 @@ class Pipeline:
         a.models_used = {r: self.llm.model_for(r) for r in ("structure", "expand", "judge", "critic")}
         self._audit(a, "pipeline", "started", f"attempt={a.attempts}")
         self.store.save(a)
+        # 재시도로 이어서 실행해도 이전 시도의 호출량을 누적한다.
+        meter = UsageMeter(a.usage)
+        with metering(meter):
+            return self._run_stages(a, meter)
 
+    def _run_stages(self, a: Assessment, meter: UsageMeter) -> Assessment:
         stages: list[tuple[str, Callable[[Assessment], None]]] = [
             ("validate", self._validate),
             ("structure", self._structure),
@@ -125,18 +130,21 @@ class Pipeline:
                 if stage.status == "running":
                     stage.status = "done"
                 stage.finished_at = utcnow()
+                a.usage = meter.stats.model_copy(deep=True)
                 self.store.save(a)
             except Exception as e:
                 stage.status = "failed"
                 stage.finished_at = utcnow()
                 a.status = AssessmentStatus.failed
                 a.error = _user_error(e)
+                a.usage = meter.stats.model_copy(deep=True)
                 a.lease_expires_at = None
                 self._audit(a, key, "failed", type(e).__name__)
                 log.exception("stage failed", extra={"assessment_id": a.assessment_id, "stage": key})
                 self.store.save(a)
                 return a
         a.lease_expires_at = None
+        a.usage = meter.stats.model_copy(deep=True)
         self.store.save(a)
         return a
 
@@ -194,7 +202,7 @@ class Pipeline:
     def _structure(self, a: Assessment) -> None:
         docs = self.store.get_artifact(a.assessment_id, "documents") or {}
         idea = a.request.idea
-        with ThreadPoolExecutor(max_workers=2) as ex:
+        with ContextThreadPool(max_workers=2) as ex:
             f_idea = ex.submit(
                 self.analyst.structure_idea, idea.title, idea.description,
                 docs.get("idea_file_text", ""), idea.team_context or "",
@@ -255,7 +263,7 @@ class Pipeline:
         def one(p):
             return p.search(queries.get(p.name) or [])
 
-        with ThreadPoolExecutor(max_workers=max(1, len(providers))) as ex:
+        with ContextThreadPool(max_workers=max(1, len(providers))) as ex:
             results = list(ex.map(one, providers))
         cands = [c for cs, _ in results for c in cs]
         return cands, [cov for _, cov in results]
@@ -355,34 +363,59 @@ class Pipeline:
             })
         return payload, key_to_id
 
-    def _evaluate_both(self, a: Assessment, dispute_notes: str = "") -> dict:
+    def _evaluate_both(
+        self, a: Assessment, dispute_notes: str = "",
+        previous_reviews: list[dict] | None = None, recheck: list[str] | None = None,
+    ) -> dict:
+        """축별 판단(평가자 2명)과 심사위원 패널 심사를 수행한다.
+
+        recheck가 주어지면 해당 심사항목만 다시 심사하고 나머지는 이전 심사를 유지한다.
+        """
         assert a.idea_spec
         evidence, _ = self._evidence_payload(a)
         coverage = [{"source": c.source_name, "type": c.source_type, "status": c.status, "results": c.result_count} for c in a.coverage]
         team = a.request.idea.team_context or ""
         rubric = a.rubric_spec if a.rubric_spec and a.rubric_spec.criteria else None
-        with ThreadPoolExecutor(max_workers=4) as ex:
+        with ContextThreadPool(max_workers=4) as ex:
             fj = ex.submit(self.analyst.judge_axes, "judge", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
             fc = ex.submit(self.analyst.judge_axes, "critic", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
-            reviews = self._panel_reviews(a, evidence, dispute_notes) if rubric else []
-            by_seat = {"A": [], "B": []}
-            for r in reviews:
-                by_seat[r["seat"]].append({
-                    "criterion": r["criterion"], "label": r["label"], "score": r["score"],
-                    "deductions": r["deductions"], "missing_evidence": r["missing_evidence"],
-                })
+            reviews: list[dict] = []
+            if rubric:
+                only = set(recheck) if recheck is not None else None
+                fresh = self._panel_reviews(a, evidence, dispute_notes, only)
+                if only is not None and previous_reviews:
+                    reviews = [r for r in previous_reviews if r["criterion"] not in only] + fresh
+                else:
+                    reviews = fresh
             return {
                 "judge": [j.model_dump() for j in fj.result().judgments],
                 "critic": [j.model_dump() for j in fc.result().judgments],
-                "rubric_judge": by_seat["A"],
-                "rubric_critic": by_seat["B"],
                 "rubric_reviews": reviews,
             }
 
     # ---------- 심사위원 패널 ----------
 
+    def _weight_shares(self, a: Assessment) -> dict[str, float | None]:
+        crits = a.rubric_spec.criteria if a.rubric_spec else []
+        total = sum(c.weight for c in crits if c.weight)
+        return {c.name: (c.weight / total if (c.weight and total) else None) for c in crits}
+
+    def _seats_for(self, a: Assessment) -> dict[str, list[str]]:
+        """배점 비중이 큰 항목에 심사위원을 더 배치한다. 불일치를 측정하려면 최소 2명이 필요하다(§7.3)."""
+        shares = self._weight_shares(a)
+        n = len(shares) or 1
+        seats: dict[str, list[str]] = {}
+        for name, share in shares.items():
+            big = (
+                share is not None
+                and share >= self.settings.panel_three_seat_share
+                and share >= self.settings.panel_three_seat_relative / n
+            )
+            seats[name] = ["A", "B", "C"] if big else ["A", "B"]
+        return seats
+
     def _ensure_panel(self, a: Assessment) -> list[JudgeProfile]:
-        """심사항목마다 요강 문구에 근거한 심사위원 A·B를 만든다. 산출물로 저장해 재평가 때 재사용한다."""
+        """심사항목마다 요강 문구와 배점 비중에 맞춘 심사위원을 만든다. 산출물로 저장해 재평가 때 재사용한다."""
         assert a.rubric_spec
         if a.judge_panel:
             return a.judge_panel
@@ -391,8 +424,9 @@ class Pipeline:
             a.judge_panel = [JudgeProfile.model_validate(j) for j in saved["judges"]]
             return a.judge_panel
         docs = self.store.get_artifact(a.assessment_id, "documents") or {}
+        seats = self._seats_for(a)
         try:
-            judges = self.analyst.build_judge_panel(a.rubric_spec, docs.get("contest_text", "")).judges
+            judges = self.analyst.build_judge_panel(a.rubric_spec, docs.get("contest_text", ""), seats).judges
         except Exception as e:
             # 패널 설계가 실패해도 심사는 요강 문구 기반 기본 심사위원으로 계속한다.
             log.warning("judge panel generation failed: %s", type(e).__name__)
@@ -401,8 +435,13 @@ class Pipeline:
             judges = []
         generated = {(j.criterion, j.seat): j for j in judges}
         panel: list[JudgeProfile] = []
+        default_perspective = {
+            "A": "요강 문구 충족 여부를 직접 판단",
+            "B": "근거의 충분성을 엄격하게 검토",
+            "C": "실제 사용자·수혜자 관점에서 확인",
+        }
         for i, crit in enumerate(a.rubric_spec.criteria):
-            for seat in ("A", "B"):
+            for seat in seats[crit.name]:
                 g = generated.get((crit.name, seat))
                 if g is None:
                     # 모델이 빠뜨린 자리는 요강 문구만으로 기본 심사위원을 채운다(항목 누락 방지).
@@ -413,18 +452,20 @@ class Pipeline:
                     seat=seat,
                     name=g.name if g else f"심사위원 {seat} · {crit.name}",
                     expertise=g.expertise if g else f"'{crit.name}' 심사",
-                    perspective=g.perspective if g else ("요강 문구 충족 여부를 직접 판단" if seat == "A" else "근거의 충분성을 엄격하게 검토"),
+                    perspective=g.perspective if g else default_perspective[seat],
                     focus_points=list(g.focus_points) if g else ([crit.quoted_text] if crit.quoted_text else []),
-                    model=self.llm.model_for("judge" if seat == "A" else "critic"),
+                    model=self.llm.model_for("critic" if seat == "B" else "judge"),
                 ))
         a.judge_panel = panel
         self.store.put_artifact(a.assessment_id, "judge_panel", {"judges": [p.model_dump() for p in panel]})
         self._audit(a, "evaluate", "judge_panel_created", f"judges={len(panel)}")
         return panel
 
-    def _panel_reviews(self, a: Assessment, evidence: list[dict], dispute_notes: str) -> list[dict]:
+    def _panel_reviews(
+        self, a: Assessment, evidence: list[dict], dispute_notes: str, only: set[str] | None = None,
+    ) -> list[dict]:
         assert a.rubric_spec and a.idea_spec
-        panel = self._ensure_panel(a)
+        panel = [j for j in self._ensure_panel(a) if only is None or j.criterion in only]
         criteria = {c.name: c.model_dump() for c in a.rubric_spec.criteria}
         team = a.request.idea.team_context or ""
 
@@ -453,7 +494,7 @@ class Pipeline:
                     "deductions": [], "missing_evidence": [], "evidence_keys": [],
                 }
 
-        with ThreadPoolExecutor(max_workers=max(1, self.settings.llm_max_concurrency)) as ex:
+        with ContextThreadPool(max_workers=max(1, self.settings.llm_max_concurrency)) as ex:
             return list(ex.map(one, panel))
 
     def _evaluate(self, a: Assessment) -> None:
@@ -475,9 +516,7 @@ class Pipeline:
             metrics, conflicts = measure(
                 [AxisJudgmentOut.model_validate(x) for x in evals.get("judge", [])],
                 [AxisJudgmentOut.model_validate(x) for x in evals.get("critic", [])],
-                [CriterionOut.model_validate(x) for x in evals.get("rubric_judge", [])],
-                [CriterionOut.model_validate(x) for x in evals.get("rubric_critic", [])],
-                weights, self.settings.score_conflict_threshold,
+                evals.get("rubric_reviews", []), weights, self.settings.score_conflict_total_ratio,
             )
             metrics.rounds = rounds
             a.disagreement = metrics
@@ -505,7 +544,13 @@ class Pipeline:
                 run_gate(a.evidence + new_ev, self._originals(a), a.request.idea.reference_date, self.settings.verify_http)
                 a.evidence += new_ev
             notes = "; ".join(f"{d.axis}: {d.cause} {d.note}" for d in disputes.issues)
-            evals = self._evaluate_both(a, dispute_notes=notes)
+            # 충돌한 심사항목만, 배점이 큰 순서로 상한까지 다시 심사한다(conflicts는 배점 내림차순 정렬).
+            recheck = [c["axis"] for c in conflicts if c["kind"] == "criterion"][: self.settings.max_recheck_criteria]
+            if recheck:
+                self._audit(a, "reconcile", f"recheck_round_{rounds}", ", ".join(recheck))
+            evals = self._evaluate_both(
+                a, dispute_notes=notes, previous_reviews=evals.get("rubric_reviews", []), recheck=recheck,
+            )
             self.store.put_artifact(a.assessment_id, f"evaluations_round{rounds}", evals)
 
         _, key_to_id = self._evidence_payload(a)
@@ -565,25 +610,26 @@ class Pipeline:
             return []
         _, key_to_id = self._evidence_payload(a)
         conflict_names = {c["axis"] for c in conflicts if c["kind"] == "criterion"}
-        rj = {x["criterion"]: CriterionOut.model_validate(x) for x in evals.get("rubric_judge", [])}
-        rc = {x["criterion"]: CriterionOut.model_validate(x) for x in evals.get("rubric_critic", [])}
+        shares = self._weight_shares(a)
+        grouped: dict[str, list[dict]] = {}
+        for r in evals.get("rubric_reviews", []):
+            grouped.setdefault(r["criterion"], []).append(r)
         out = []
         for crit in a.rubric_spec.criteria:
-            j, c = rj.get(crit.name), rc.get(crit.name)
-            if not j and not c:
-                out.append(CriterionEvaluation(criterion=crit.name, weight=crit.weight, label="insufficient_evidence", quoted_text=crit.quoted_text))
+            group = sorted(grouped.get(crit.name, []), key=lambda r: r["seat"])
+            if not group:
+                out.append(CriterionEvaluation(
+                    criterion=crit.name, weight=crit.weight, label="insufficient_evidence",
+                    quoted_text=crit.quoted_text, weight_share=shares.get(crit.name),
+                ))
                 continue
-            scores: dict[str, float | None] = {}
-            for tag, x in (("A", j), ("B", c)):
-                if x:
-                    s = x.score if crit.weight else None
-                    scores[tag] = max(0.0, min(float(crit.weight), s)) if (s is not None and crit.weight) else None
+            scores = {r["seat"]: r["score"] for r in group}
             valid = [s for s in scores.values() if s is not None]
             if crit.name in conflict_names:
                 label, score = "conflicting", None
             else:
-                label = min([x.label for x in (j, c) if x], key=CONSERVATIVE_ORDER.index)
-                # 평가자 스스로 상충·판단 불가로 본 항목은 점수를 내지 않는다(§7.3).
+                label = min([r["label"] for r in group], key=CONSERVATIVE_ORDER.index)
+                # 심사위원 스스로 상충·판단 불가로 본 항목은 점수를 내지 않는다(§7.3).
                 scorable = label in ("confirmed", "possible")
                 score = round(sum(valid) / len(valid), 1) if (valid and crit.weight and scorable) else None
             reviews = [
@@ -592,13 +638,14 @@ class Pipeline:
                     rationale=r["rationale"], deductions=r["deductions"], missing_evidence=r["missing_evidence"],
                     evidence_ids=[key_to_id[k] for k in r.get("evidence_keys", []) if k in key_to_id],
                 )
-                for r in evals.get("rubric_reviews", []) if r["criterion"] == crit.name
+                for r in group
             ]
             out.append(CriterionEvaluation(
                 criterion=crit.name, weight=crit.weight, score=score, label=label,
-                deductions=_uniq((j.deductions if j else []) + (c.deductions if c else [])),
-                missing_evidence=_uniq((j.missing_evidence if j else []) + (c.missing_evidence if c else [])),
+                deductions=_uniq([d for r in group for d in r["deductions"]]),
+                missing_evidence=_uniq([m for r in group for m in r["missing_evidence"]]),
                 quoted_text=crit.quoted_text, evaluator_scores=scores, reviews=reviews,
+                weight_share=shares.get(crit.name), panel_size=len(group),
             ))
         return out
 
