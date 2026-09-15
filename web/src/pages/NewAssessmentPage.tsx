@@ -302,7 +302,6 @@ export function NewAssessmentPage() {
                 label="공모전 요강 파일"
                 purpose="contest"
                 extensions={CONTEST_UPLOAD_EXTENSIONS}
-                description="PDF · HWP · HWPX · DOCX · 최대 20.0 MB · 암호화된 HWP는 읽을 수 없어요."
                 onChange={onContestUpload}
               />
             )}

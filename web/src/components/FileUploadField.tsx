@@ -62,7 +62,8 @@ export function FileUploadField({ label, description, purpose, extensions, onCha
       indicator="선택"
       description={
         description ??
-        `${extensions.map((e) => e.toUpperCase()).join(" · ")} · 최대 ${formatBytes(MAX_UPLOAD_BYTES)}`
+        // 두 업로드 영역이 같은 형식의 안내를 쓰도록 여기서만 만든다.
+        `${extensions.map((e) => e.toUpperCase()).join(" · ")} · 최대 ${formatBytes(MAX_UPLOAD_BYTES)} · 암호화되어 있으면 읽을 수 없어요.`
       }
       errorMessage={error}
       invalid={!!error}

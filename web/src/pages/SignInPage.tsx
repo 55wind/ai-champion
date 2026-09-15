@@ -1,4 +1,4 @@
-import { ActionButton, Box, Divider, Text, VStack } from "@seed-design/react";
+import { ActionButton, Box, Divider, Text, VisuallyHidden, VStack } from "@seed-design/react";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth/context";
 import { BrandLogo } from "../components/BrandLogo";
@@ -118,13 +118,20 @@ export function SignInPage() {
               )}
             </VStack>
 
-            {/* 로그인 실패·안내는 화면 낭독기에 즉시 전달한다(QA M5). */}
-            <div role="alert" aria-live="assertive">
-              {error && <Callout tone="critical" prefixIcon={<IconExclamationmarkCircleFill />} description={error} />}
-            </div>
-            <div role="status" aria-live="polite">
-              {notice && <Callout tone="positive" prefixIcon={<IconCheckmarkCircleFill />} description={notice} />}
-            </div>
+            {/* 로그인 실패·안내는 화면 낭독기에 즉시 전달한다(QA M5).
+                라이브 영역은 항상 존재해야 하지만, 비어 있을 때 줄 간격을 차지하지 않도록 레이아웃에서 뺀다. */}
+            <VisuallyHidden role="alert" aria-live="assertive">
+              {error ?? ""}
+            </VisuallyHidden>
+            <VisuallyHidden role="status" aria-live="polite">
+              {notice ?? ""}
+            </VisuallyHidden>
+            {error && (
+              <Callout tone="critical" prefixIcon={<IconExclamationmarkCircleFill />} description={error} aria-hidden />
+            )}
+            {notice && (
+              <Callout tone="positive" prefixIcon={<IconCheckmarkCircleFill />} description={notice} aria-hidden />
+            )}
 
             <form onSubmit={submit} noValidate>
               <VStack gap="x4">
