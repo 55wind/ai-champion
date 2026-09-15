@@ -142,6 +142,48 @@ def test_rubric_with_weights_scores_within_bounds(tmp_path):
     assert out.rubric_spec.sources[0].kind == "upload"
 
 
+def test_structured_output_schemas_avoid_gemini_unsupported_constraints():
+    """Gemini는 객체 배열의 maxItems를 거부한다(400 INVALID_ARGUMENT, 2026-09-15 확인)."""
+    from brainpartner import analyst
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            if node.get("type") == "array" and "maxItems" in node:
+                items = node.get("items", {})
+                assert not ("$ref" in items or items.get("type") == "object"), f"object array with maxItems at {path}"
+            for k, v in node.items():
+                walk(v, f"{path}/{k}")
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, f"{path}[{i}]")
+
+    for name in ["JudgePanelOut", "JudgeReviewOut", "ContestDocumentChoiceOut", "RelevanceOut", "JudgmentsOut",
+                 "ImprovementsOut", "DisputeOut", "QueryPlanOut"]:
+        walk(getattr(analyst, name).model_json_schema(), name)
+
+
+def test_panel_generation_failure_uses_default_judges(tmp_path):
+    from brainpartner.analyst import JudgePanelOut
+
+    _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+
+    def boom(p, r):
+        raise RuntimeError("400 INVALID_ARGUMENT")
+
+    pipe.llm.register(JudgePanelOut, boom)
+    up = storage.sign_upload("t1", "contest", "c.md", "md")
+    name = up["object_uri"].removeprefix("local://")
+    (storage.root / name).parent.mkdir(parents=True, exist_ok=True)
+    (storage.root / name).write_text("# 공모전\n- 창의성 (50점)\n- 실현가능성 (50점)\n", encoding="utf-8")
+    req = AssessmentCreate.model_validate({"idea": IDEA, "contest": {"file": up["object_uri"]}, "analysis_scope": ["patent"]})
+    a = Assessment(tenant_id="t1", request=req)
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+    assert out.status.value in ("completed", "withheld"), out.error
+    assert len(out.judge_panel) == 4 and all(r.reviews for r in out.rubric_evaluation)
+    assert any("기본 심사위원" in n for n in out.uncertainty_notes)
+
+
 def _docx_bytes(lines):
     import io
 

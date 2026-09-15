@@ -88,7 +88,8 @@ class JudgePersonaOut(BaseModel):
 
 
 class JudgePanelOut(BaseModel):
-    judges: list[JudgePersonaOut] = Field(default_factory=list, max_length=40)
+    # 객체 배열에 maxItems를 걸면 Gemini 구조화 출력이 400(INVALID_ARGUMENT)으로 거부한다. 개수는 파이프라인에서 자른다.
+    judges: list[JudgePersonaOut] = []
 
 
 class JudgeReviewOut(BaseModel):

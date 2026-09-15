@@ -391,8 +391,15 @@ class Pipeline:
             a.judge_panel = [JudgeProfile.model_validate(j) for j in saved["judges"]]
             return a.judge_panel
         docs = self.store.get_artifact(a.assessment_id, "documents") or {}
-        out = self.analyst.build_judge_panel(a.rubric_spec, docs.get("contest_text", ""))
-        generated = {(j.criterion, j.seat): j for j in out.judges}
+        try:
+            judges = self.analyst.build_judge_panel(a.rubric_spec, docs.get("contest_text", "")).judges
+        except Exception as e:
+            # 패널 설계가 실패해도 심사는 요강 문구 기반 기본 심사위원으로 계속한다.
+            log.warning("judge panel generation failed: %s", type(e).__name__)
+            self._audit(a, "evaluate", "judge_panel_failed", type(e).__name__)
+            a.uncertainty_notes.append("심사위원 구성을 생성하지 못해 요강 문구 기반 기본 심사위원으로 심사했습니다.")
+            judges = []
+        generated = {(j.criterion, j.seat): j for j in judges}
         panel: list[JudgeProfile] = []
         for i, crit in enumerate(a.rubric_spec.criteria):
             for seat in ("A", "B"):
