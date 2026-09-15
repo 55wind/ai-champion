@@ -1,0 +1,534 @@
+"""상태 머신형 검증 파이프라인 (§6, §9.4).
+
+각 단계는 완료되면 산출물을 저장하므로 Pub/Sub 재전달 시 완료된 단계를 건너뛴다.
+외부 과금이 발생하는 단계(검색·평가·리포트)는 claim_step 실행 키로 중복 실행을 막는다.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
+
+from .analyst import Analyst, AxisJudgmentOut, CriterionOut
+from .config import Settings
+from .disagreement import measure
+from .documents import DocumentParser, ParseFailed
+from .llm import LLM
+from .models import (
+    Assessment,
+    AssessmentStatus,
+    AuditEntry,
+    CriterionEvaluation,
+    Evidence,
+    IdeaSpec,
+    ImprovementItem,
+    Judgment,
+    QueryPlan,
+    RubricSpec,
+    SourceCoverage,
+    utcnow,
+)
+from .rerank import dedupe, rerank
+from .report import render_markdown
+from .search.base import Candidate
+from .search.providers import build_providers
+from .storage import BlobStorage
+from .store import AssessmentStore
+from .verify import run_gate
+
+log = logging.getLogger(__name__)
+
+LEASE_SECONDS = 15 * 60
+RELEVANCE_THRESHOLD = 0.35
+TOP_K_PER_SOURCE = 6
+
+AXIS_SOURCES = {
+    "patent_paper_similarity": {"patent", "paper"},
+    "market_overlap": {"market"},
+    "contest_overlap": {"contest"},
+}
+HIGH_STAKE_AXES = set(AXIS_SOURCES)
+CONSERVATIVE_ORDER = ["conflicting", "search_incomplete", "insufficient_evidence", "possible", "confirmed"]
+
+
+class Pipeline:
+    def __init__(
+        self,
+        settings: Settings,
+        store: AssessmentStore,
+        storage: BlobStorage,
+        llm: LLM,
+        parser: DocumentParser | None = None,
+        providers_factory: Callable[[list[str]], list] | None = None,
+    ):
+        self.settings = settings
+        self.store = store
+        self.storage = storage
+        self.llm = llm
+        self.analyst = Analyst(llm)
+        self.parser = parser or DocumentParser(settings)
+        self.providers_factory = providers_factory or (lambda scope: build_providers(settings, llm, scope))
+
+    # ---------- 실행 제어 ----------
+
+    def run(self, assessment_id: str) -> Assessment | None:
+        a = self.store.acquire_lease(assessment_id, LEASE_SECONDS)
+        if a is None:
+            log.info("skip: lease held or terminal", extra={"assessment_id": assessment_id})
+            return self.store.get(assessment_id)
+        a.status = AssessmentStatus.running
+        a.models_used = {r: self.llm.model_for(r) for r in ("structure", "expand", "judge", "critic")}
+        self._audit(a, "pipeline", "started", f"attempt={a.attempts}")
+        self.store.save(a)
+
+        stages: list[tuple[str, Callable[[Assessment], None]]] = [
+            ("validate", self._validate),
+            ("structure", self._structure),
+            ("expand", self._expand),
+            ("search", self._search),
+            ("rerank", self._rerank),
+            ("verify", self._verify),
+            ("evaluate", self._evaluate),
+            ("reconcile", self._reconcile),
+            ("report", self._report),
+        ]
+        for key, fn in stages:
+            stage = next(s for s in a.stages if s.key == key)
+            if stage.status in ("done", "skipped"):
+                continue
+            stage.status = "running"
+            stage.started_at = utcnow()
+            self.store.save(a)
+            try:
+                fn(a)
+                if stage.status == "running":
+                    stage.status = "done"
+                stage.finished_at = utcnow()
+                self.store.save(a)
+            except Exception as e:
+                stage.status = "failed"
+                stage.finished_at = utcnow()
+                a.status = AssessmentStatus.failed
+                a.error = _user_error(e)
+                a.lease_expires_at = None
+                self._audit(a, key, "failed", type(e).__name__)
+                log.exception("stage failed", extra={"assessment_id": a.assessment_id, "stage": key})
+                self.store.save(a)
+                return a
+        a.lease_expires_at = None
+        self.store.save(a)
+        return a
+
+    def _audit(self, a: Assessment, stage: str, event: str, detail: str = "") -> None:
+        a.audit.append(AuditEntry(stage=stage, event=event, detail=detail[:500]))
+
+    def _stage(self, a: Assessment, key: str):
+        return next(s for s in a.stages if s.key == key)
+
+    # ---------- [1] 입력 검증 및 문서 격리 ----------
+
+    def _validate(self, a: Assessment) -> None:
+        req = a.request
+        docs: dict = {"idea_file_text": "", "contest_text": "", "contest_source": "", "warnings": []}
+        if req.idea.optional_file:
+            try:
+                data = self.storage.read(req.idea.optional_file, a.tenant_id)
+                spec = self.parser.parse_bytes(data, req.idea.optional_file.rsplit("/", 1)[-1])
+                docs["idea_file_text"] = spec.markdown[:60000]
+                docs["warnings"] += spec.warnings
+                self._audit(a, "validate", "idea_file_parsed", spec.parser)
+            except (ParseFailed, PermissionError, ValueError) as e:
+                a.uncertainty_notes.append(f"아이디어 파일을 해석하지 못해 설명 텍스트만 사용했습니다: {e}")
+                self._audit(a, "validate", "idea_file_failed", type(e).__name__)
+        if req.contest.file or req.contest.url:
+            try:
+                if req.contest.file:
+                    data = self.storage.read(req.contest.file, a.tenant_id)
+                    spec = self.parser.parse_bytes(data, req.contest.file.rsplit("/", 1)[-1])
+                    docs["contest_source"] = req.contest.file
+                else:
+                    spec = self.parser.parse_url(str(req.contest.url))
+                    docs["contest_source"] = str(req.contest.url)
+                docs["contest_text"] = spec.markdown[:120000]
+                docs["warnings"] += spec.warnings
+                self._audit(a, "validate", "contest_parsed", spec.parser)
+            except (ParseFailed, PermissionError, ValueError) as e:
+                a.uncertainty_notes.append(f"공모전 요강을 해석하지 못해 모의 평가를 수행하지 않았습니다: {e}")
+                self._audit(a, "validate", "contest_failed", type(e).__name__)
+        for w in docs["warnings"]:
+            a.uncertainty_notes.append(f"문서 파싱 경고: {w}")
+        self.store.put_artifact(a.assessment_id, "documents", docs)
+
+    # ---------- [2] 구조화 ----------
+
+    def _structure(self, a: Assessment) -> None:
+        docs = self.store.get_artifact(a.assessment_id, "documents") or {}
+        idea = a.request.idea
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_idea = ex.submit(
+                self.analyst.structure_idea, idea.title, idea.description,
+                docs.get("idea_file_text", ""), idea.team_context or "",
+            )
+            f_rubric = (
+                ex.submit(self.analyst.structure_rubric, docs.get("contest_source", ""), docs["contest_text"])
+                if docs.get("contest_text") else None
+            )
+            a.idea_spec = f_idea.result()
+            if f_rubric:
+                rubric = f_rubric.result()
+                # 인용 문구가 요강에 없으면 배점을 신뢰하지 않는다.
+                from .verify import span_in_source
+
+                for c in rubric.criteria:
+                    if c.quoted_text and not span_in_source(c.quoted_text, docs["contest_text"]):
+                        self._audit(a, "structure", "rubric_quote_unverified", c.name)
+                        c.quoted_text = ""
+                if not any(c.weight for c in rubric.criteria):
+                    rubric.has_official_weights = False
+                    for c in rubric.criteria:
+                        c.weight = None
+                a.rubric_spec = rubric
+                if not rubric.criteria:
+                    a.uncertainty_notes.append("요강에서 심사항목을 찾지 못했습니다. 모의 평가는 생략됩니다.")
+                elif not rubric.has_official_weights:
+                    a.uncertainty_notes.append("공식 배점이 확인되지 않아 점수 대신 비가중 체크리스트로 평가했습니다.")
+
+    # ---------- [3] 질의 확장 ----------
+
+    def _expand(self, a: Assessment) -> None:
+        assert a.idea_spec
+        out = self.analyst.expand_queries(a.idea_spec, a.request.idea.title)
+        clean = lambda xs: [x.strip()[:120] for x in xs if x and x.strip()]  # noqa: E731
+        a.query_plan = QueryPlan(
+            ko_terms=clean(out.ko_terms),
+            en_terms=clean(out.en_terms),
+            broader_terms=clean(out.broader_terms),
+            ipc_cpc_candidates=clean(out.ipc_cpc_candidates),
+            queries={
+                "kipris": clean(out.patent_queries_ko)[:4],
+                "google_patents": clean(out.patent_queries_en)[:3],
+                "openalex": clean(out.paper_queries)[:4],
+                "web_market": clean(out.market_queries)[:4],
+                "web_contest": clean(out.contest_queries)[:3],
+            },
+        )
+        for name, qs in a.query_plan.queries.items():
+            if not qs:
+                a.query_plan.queries[name] = [a.request.idea.title]
+
+    # ---------- [4] 출처별 병렬 검색 ----------
+
+    def _run_providers(self, providers: list, queries: dict[str, list[str]]) -> tuple[list[Candidate], list[SourceCoverage]]:
+        def one(p):
+            return p.search(queries.get(p.name) or [])
+
+        with ThreadPoolExecutor(max_workers=max(1, len(providers))) as ex:
+            results = list(ex.map(one, providers))
+        cands = [c for cs, _ in results for c in cs]
+        return cands, [cov for _, cov in results]
+
+    def _search(self, a: Assessment) -> None:
+        assert a.query_plan
+        if not self.store.claim_step(a.assessment_id, "search"):
+            if self.store.get_artifact(a.assessment_id, "candidates") is not None:
+                self._audit(a, "search", "skipped_duplicate_delivery")
+                return
+        providers = self.providers_factory(list(a.request.analysis_scope))
+        cands, coverage = self._run_providers(providers, a.query_plan.queries)
+        a.coverage = coverage
+        self.store.put_artifact(a.assessment_id, "candidates", {"items": [_cand_to_dict(c) for c in cands]})
+        failed = [c for c in coverage if c.status != "ok"]
+        self._audit(a, "search", "done", f"candidates={len(cands)} failed_sources={[c.source_name for c in failed]}")
+
+    # ---------- [5] 재정렬 + 후보 판단 ----------
+
+    def _idea_query_text(self, a: Assessment) -> str:
+        s = a.idea_spec or IdeaSpec()
+        return " ".join([a.request.idea.title, s.problem, s.mechanism, " ".join(s.technology), " ".join(s.claims)])
+
+    def _candidates_to_evidence(self, a: Assessment, cands: list[Candidate]) -> list[Evidence]:
+        assert a.idea_spec
+        cands = dedupe(cands)
+        by_type: dict[str, list[Candidate]] = {}
+        for c in cands:
+            by_type.setdefault(c.source_type, []).append(c)
+        ranked: list[Candidate] = []
+        for items in by_type.values():
+            ranked += [c for c, _ in rerank(self.settings, self.llm, self._idea_query_text(a), items, TOP_K_PER_SOURCE)]
+        if not ranked:
+            return []
+        keyed = {f"C{i + 1}": c for i, c in enumerate(ranked)}
+        payload = [
+            {"key": k, "source_type": c.source_type, "title": c.title, "text": c.text[:2500]}
+            for k, c in keyed.items()
+        ]
+        out = self.analyst.assess_candidates(a.idea_spec, payload)
+        evidence: list[Evidence] = []
+        for item in out.items:
+            c = keyed.get(item.candidate_key)
+            if c is None:
+                self._audit(a, "rerank", "unknown_candidate_key_discarded", item.candidate_key)
+                continue
+            if item.relevance < RELEVANCE_THRESHOLD:
+                continue
+            evidence.append(
+                Evidence(
+                    source_type=c.source_type,
+                    source_name=c.source_name,
+                    # 식별자·URL은 검색 원본에서만 복사한다.
+                    source_identifier=c.identifier,
+                    title=c.title,
+                    url=c.url,
+                    published_at=c.published_at,
+                    snippet=c.text[:600],
+                    supporting_span=item.supporting_span[:400],
+                    relevance=round(item.relevance, 3),
+                    overlapping_axes=list(item.overlapping_axes),
+                    differing_axes=list(item.differing_axes),
+                )
+            )
+        return sorted(evidence, key=lambda e: e.relevance or 0, reverse=True)
+
+    def _rerank(self, a: Assessment) -> None:
+        raw = (self.store.get_artifact(a.assessment_id, "candidates") or {}).get("items", [])
+        cands = [_cand_from_dict(d) for d in raw]
+        a.evidence = self._candidates_to_evidence(a, cands)
+
+    # ---------- [6] 근거 게이트 ----------
+
+    def _originals(self, a: Assessment) -> dict[str, Candidate]:
+        raw = (self.store.get_artifact(a.assessment_id, "candidates") or {}).get("items", [])
+        return {f"{d['source_name']}:{d['identifier']}": _cand_from_dict(d) for d in raw}
+
+    def _verify(self, a: Assessment) -> None:
+        run_gate(a.evidence, self._originals(a), a.request.idea.reference_date, self.settings.verify_http)
+        for ev in a.evidence:
+            if ev.verification_status == "failed":
+                self._audit(a, "verify", "근거 검증 실패", f"{ev.evidence_id[:8]}: {'; '.join(ev.verification_failures)}")
+
+    # ---------- [7] 독립 평가 ----------
+
+    def _evidence_payload(self, a: Assessment) -> tuple[list[dict], dict[str, str]]:
+        key_to_id: dict[str, str] = {}
+        payload = []
+        for i, ev in enumerate(a.evidence):
+            k = f"E{i + 1}"
+            key_to_id[k] = ev.evidence_id
+            payload.append({
+                "evidence_key": k, "source_type": ev.source_type, "title": ev.title,
+                "published_at": ev.published_at, "relevance": ev.relevance,
+                "overlapping_axes": ev.overlapping_axes, "differing_axes": ev.differing_axes,
+                "supporting_span": ev.supporting_span, "verification_status": ev.verification_status,
+            })
+        return payload, key_to_id
+
+    def _evaluate_both(self, a: Assessment, dispute_notes: str = "") -> dict:
+        assert a.idea_spec
+        evidence, _ = self._evidence_payload(a)
+        coverage = [{"source": c.source_name, "type": c.source_type, "status": c.status, "results": c.result_count} for c in a.coverage]
+        team = a.request.idea.team_context or ""
+        rubric = a.rubric_spec if a.rubric_spec and a.rubric_spec.criteria else None
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            fj = ex.submit(self.analyst.judge_axes, "judge", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
+            fc = ex.submit(self.analyst.judge_axes, "critic", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
+            rj = ex.submit(self.analyst.evaluate_rubric, "judge", a.idea_spec, rubric, evidence, team, a.request.idea.description) if rubric else None
+            rc = ex.submit(self.analyst.evaluate_rubric, "critic", a.idea_spec, rubric, evidence, team, a.request.idea.description) if rubric else None
+            return {
+                "judge": [j.model_dump() for j in fj.result().judgments],
+                "critic": [j.model_dump() for j in fc.result().judgments],
+                "rubric_judge": [r.model_dump() for r in rj.result().items] if rj else [],
+                "rubric_critic": [r.model_dump() for r in rc.result().items] if rc else [],
+            }
+
+    def _evaluate(self, a: Assessment) -> None:
+        if not self.store.claim_step(a.assessment_id, "evaluate"):
+            if self.store.get_artifact(a.assessment_id, "evaluations") is not None:
+                return
+        evals = self._evaluate_both(a)
+        self.store.put_artifact(a.assessment_id, "evaluations", evals)
+
+    # ---------- [8] 불일치 처리 ----------
+
+    def _reconcile(self, a: Assessment) -> None:
+        assert a.idea_spec
+        evals = self.store.get_artifact(a.assessment_id, "evaluations") or {}
+        weights = {c.name: c.weight for c in (a.rubric_spec.criteria if a.rubric_spec else [])}
+        conflicts: list[dict] = []
+        rounds = 0
+        while True:
+            metrics, conflicts = measure(
+                [AxisJudgmentOut.model_validate(x) for x in evals.get("judge", [])],
+                [AxisJudgmentOut.model_validate(x) for x in evals.get("critic", [])],
+                [CriterionOut.model_validate(x) for x in evals.get("rubric_judge", [])],
+                [CriterionOut.model_validate(x) for x in evals.get("rubric_critic", [])],
+                weights, self.settings.score_conflict_threshold,
+            )
+            metrics.rounds = rounds
+            a.disagreement = metrics
+            if not conflicts or rounds >= self.settings.max_reconcile_rounds:
+                break
+            rounds += 1
+            disputes = self.analyst.analyze_disputes(a.idea_spec, conflicts)
+            self._audit(a, "reconcile", f"round_{rounds}", json.dumps([d.model_dump() for d in disputes.issues], ensure_ascii=False)[:500])
+            gap_queries = [q for d in disputes.issues if d.cause == "search_gap" for q in d.focused_queries][:3]
+            if gap_queries:
+                providers = self.providers_factory(list(a.request.analysis_scope))
+                cands, cov = self._run_providers(providers, {p.name: gap_queries for p in providers})
+                existing = self.store.get_artifact(a.assessment_id, "candidates") or {"items": []}
+                existing["items"] += [_cand_to_dict(c) for c in cands]
+                self.store.put_artifact(a.assessment_id, "candidates", existing)
+                for c in cov:
+                    c.source_name = f"{c.source_name}(재검색{rounds})"
+                a.coverage += cov
+                new_ev = self._candidates_to_evidence(a, cands)
+                known = {(e.source_name, e.source_identifier) for e in a.evidence}
+                new_ev = [e for e in new_ev if (e.source_name, e.source_identifier) not in known]
+                run_gate(a.evidence + new_ev, self._originals(a), a.request.idea.reference_date, self.settings.verify_http)
+                a.evidence += new_ev
+            notes = "; ".join(f"{d.axis}: {d.cause} {d.note}" for d in disputes.issues)
+            evals = self._evaluate_both(a, dispute_notes=notes)
+            self.store.put_artifact(a.assessment_id, f"evaluations_round{rounds}", evals)
+
+        _, key_to_id = self._evidence_payload(a)
+        a.judgments = self._merge_judgments(a, evals, conflicts, key_to_id)
+        a.rubric_evaluation = self._merge_rubric(a, evals, conflicts)
+        remaining_high = [c for c in conflicts if c["kind"] == "axis" and c["axis"] in HIGH_STAKE_AXES]
+        if remaining_high:
+            a.uncertainty_notes.append(
+                f"{rounds}회 재검색·재평가 후에도 평가가 상충한 항목이 있어 판단을 유보합니다: "
+                + ", ".join(c["axis"] for c in remaining_high)
+            )
+
+    def _merge_judgments(self, a: Assessment, evals: dict, conflicts: list[dict], key_to_id: dict[str, str]) -> list[Judgment]:
+        conflict_axes = {c["axis"] for c in conflicts if c["kind"] == "axis"}
+        judge = {x["axis"]: AxisJudgmentOut.model_validate(x) for x in evals.get("judge", [])}
+        critic = {x["axis"]: AxisJudgmentOut.model_validate(x) for x in evals.get("critic", [])}
+        verified = {e.evidence_id for e in a.evidence if e.verification_status == "verified"}
+        cov_status: dict[str, list[str]] = {}
+        for c in a.coverage:
+            cov_status.setdefault(c.source_type, []).append(c.status)
+        out: list[Judgment] = []
+        for axis in ["patent_paper_similarity", "market_overlap", "contest_overlap", "contest_fit", "feasibility", "demand_evidence"]:
+            j, c = judge.get(axis), critic.get(axis)
+            if not j and not c:
+                continue
+            labels = [x.label for x in (j, c) if x]
+            ids = lambda keys: [key_to_id[k] for k in keys if k in key_to_id]  # noqa: E731
+            ev_ids = sorted(set(ids((j.evidence_keys if j else []) + (c.evidence_keys if c else []))))
+            counter = sorted(set(ids((j.counterevidence_keys if j else []) + (c.counterevidence_keys if c else []))))
+            if axis in conflict_axes:
+                label = "conflicting"
+                rationale = f"[평가자 A] {j.rationale if j else '-'}\n[평가자 B] {c.rationale if c else '-'}"
+            else:
+                label = min(labels, key=CONSERVATIVE_ORDER.index)  # 더 보수적인 라벨 채택
+                rationale = (j or c).rationale  # type: ignore[union-attr]
+            # 규칙: confirmed는 검증된 근거가 있어야 한다.
+            if label == "confirmed" and not (set(ev_ids) & verified):
+                label = "possible"
+                rationale += "\n(검증된 근거가 없어 '가능성 있음'으로 조정)"
+            # 규칙: 관련 소스가 전부 실패·생략되면 검색 불완전.
+            srcs = AXIS_SOURCES.get(axis)
+            if srcs and label != "conflicting":
+                statuses = [s for t in srcs for s in cov_status.get(t, [])]
+                if statuses and all(s != "ok" for s in statuses):
+                    label = "search_incomplete"
+                elif not statuses:
+                    label = "insufficient_evidence"
+                    rationale = "분석 범위에서 제외된 출처입니다."
+            out.append(Judgment(
+                axis=axis, label=label, score=None, evidence_ids=ev_ids, counterevidence_ids=counter,
+                rationale=rationale, evaluator_labels={k: v.label for k, v in (("A", j), ("B", c)) if v},
+            ))
+        return out
+
+    def _merge_rubric(self, a: Assessment, evals: dict, conflicts: list[dict]) -> list[CriterionEvaluation]:
+        if not a.rubric_spec or not a.rubric_spec.criteria:
+            return []
+        conflict_names = {c["axis"] for c in conflicts if c["kind"] == "criterion"}
+        rj = {x["criterion"]: CriterionOut.model_validate(x) for x in evals.get("rubric_judge", [])}
+        rc = {x["criterion"]: CriterionOut.model_validate(x) for x in evals.get("rubric_critic", [])}
+        out = []
+        for crit in a.rubric_spec.criteria:
+            j, c = rj.get(crit.name), rc.get(crit.name)
+            if not j and not c:
+                out.append(CriterionEvaluation(criterion=crit.name, weight=crit.weight, label="insufficient_evidence", quoted_text=crit.quoted_text))
+                continue
+            scores: dict[str, float | None] = {}
+            for tag, x in (("A", j), ("B", c)):
+                if x:
+                    s = x.score if crit.weight else None
+                    scores[tag] = max(0.0, min(float(crit.weight), s)) if (s is not None and crit.weight) else None
+            valid = [s for s in scores.values() if s is not None]
+            if crit.name in conflict_names:
+                label, score = "conflicting", None
+            else:
+                label = min([x.label for x in (j, c) if x], key=CONSERVATIVE_ORDER.index)
+                score = round(sum(valid) / len(valid), 1) if (valid and crit.weight) else None
+            out.append(CriterionEvaluation(
+                criterion=crit.name, weight=crit.weight, score=score, label=label,
+                deductions=_uniq((j.deductions if j else []) + (c.deductions if c else [])),
+                missing_evidence=_uniq((j.missing_evidence if j else []) + (c.missing_evidence if c else [])),
+                quoted_text=crit.quoted_text, evaluator_scores=scores,
+            ))
+        return out
+
+    # ---------- [9] 리포트 ----------
+
+    def _report(self, a: Assessment) -> None:
+        assert a.idea_spec
+        if any(c.status != "ok" for c in a.coverage):
+            a.uncertainty_notes.append("일부 검색 소스가 실패·생략되어 유사 사례가 누락되었을 수 있습니다(검색 커버리지 참조).")
+        if "patent" in a.request.analysis_scope:
+            a.uncertainty_notes.append(
+                "특허 출원은 통상 출원일로부터 1년 6개월이 지나야 공개되므로, 최근 출원은 검색되지 않을 수 있습니다. "
+                "검색 결과가 없다는 것이 신규성을 의미하지 않습니다."
+            )
+        failed = [e for e in a.evidence if e.verification_status == "failed"]
+        if failed:
+            a.uncertainty_notes.append(f"근거 검증에 실패한 사례 {len(failed)}건은 확정 근거로 사용하지 않았습니다.")
+        a.uncertainty_notes = _uniq(a.uncertainty_notes)
+
+        imp = self.analyst.prioritize_gaps(
+            a.idea_spec,
+            [j.model_dump(include={"axis", "label", "rationale"}) for j in a.judgments],
+            [r.model_dump(include={"criterion", "weight", "score", "label", "deductions", "missing_evidence"}) for r in a.rubric_evaluation],
+        )
+        a.improvements = [
+            ImprovementItem(priority=i + 1, target=x.target, gap=x.gap, verification=x.verification)
+            for i, x in enumerate(sorted(imp.items, key=lambda x: x.priority)[:7])
+        ]
+        withheld = any(j.label == "conflicting" and j.axis in HIGH_STAKE_AXES for j in a.judgments)
+        a.status = AssessmentStatus.withheld if withheld else AssessmentStatus.completed
+        if self.store.claim_step(a.assessment_id, "report") or not a.report_uri:
+            a.report_uri = self.storage.write_report(a.tenant_id, a.assessment_id, render_markdown(a))
+        self._audit(a, "report", "done", a.status.value)
+
+
+def _uniq(xs: list[str]) -> list[str]:
+    seen: set[str] = set()
+    return [x for x in xs if x and not (x in seen or seen.add(x))]
+
+
+def _cand_to_dict(c: Candidate) -> dict:
+    return {
+        "source_type": c.source_type, "source_name": c.source_name, "identifier": c.identifier,
+        "title": c.title, "url": c.url, "text": c.text[:4000], "published_at": c.published_at,
+        "raw": {k: v for k, v in (c.raw or {}).items() if isinstance(v, (str, int, float, bool, type(None)))},
+        "query": c.query,
+    }
+
+
+def _cand_from_dict(d: dict) -> Candidate:
+    return Candidate(**d)
+
+
+def _user_error(e: Exception) -> str:
+    from .llm import LLMError
+
+    if isinstance(e, ParseFailed):
+        return str(e)
+    if isinstance(e, LLMError):
+        return "분석 모델 응답을 검증하지 못했습니다. 잠시 후 다시 시도해 주세요."
+    return "검증 작업 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."

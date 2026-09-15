@@ -1,0 +1,240 @@
+"""기획서 §5·§7·§11의 핵심 데이터 구조.
+
+API 응답과 Worker 저장 형식이 모두 이 모델을 따른다. 웹 클라이언트 타입은
+web/src/api/types.ts 에 같은 구조로 유지한다.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+class Strict(BaseModel):
+    # §10.3: 구조화 출력에서 예상하지 못한 필드는 폐기한다.
+    model_config = ConfigDict(extra="ignore")
+
+
+SourceType = Literal["patent", "paper", "market", "contest"]
+AnalysisScope = Literal["patent", "paper", "market", "contest_archive"]
+JudgmentLabel = Literal[
+    "confirmed", "possible", "insufficient_evidence", "conflicting", "search_incomplete"
+]
+VerificationStatus = Literal["verified", "failed", "unavailable"]
+
+
+class AssessmentStatus(str, Enum):
+    queued = "queued"
+    running = "running"
+    completed = "completed"
+    withheld = "withheld"  # 판단 유보: 재평가 후에도 충돌이 남음
+    failed = "failed"
+
+
+STAGES: list[tuple[str, str]] = [
+    ("validate", "입력 검증 및 문서 격리"),
+    ("structure", "아이디어·요강 구조화"),
+    ("expand", "검색 질의 확장"),
+    ("search", "출처별 병렬 검색"),
+    ("rerank", "후보 정규화와 재정렬"),
+    ("verify", "근거 정합성 검사"),
+    ("evaluate", "독립 평가"),
+    ("reconcile", "불일치 처리"),
+    ("report", "리포트 생성"),
+]
+
+
+# ---------- 입력 ----------
+
+
+class IdeaInput(Strict):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=20, max_length=20000)
+    optional_file: str | None = None  # object_uri (gs://... 또는 local://...)
+    reference_date: datetime | None = None  # 아이디어 기준 시점 (§7.4-4)
+    team_context: str | None = Field(default=None, max_length=4000)  # 일정·예산·역량
+
+
+class ContestInput(Strict):
+    url: HttpUrl | None = None
+    file: str | None = None
+
+
+class AssessmentCreate(Strict):
+    idea: IdeaInput
+    contest: ContestInput = ContestInput()
+    analysis_scope: list[AnalysisScope] = Field(
+        default_factory=lambda: ["patent", "paper", "market", "contest_archive"], min_length=1
+    )
+    parent_assessment_id: str | None = None  # 버전 비교용
+
+
+# ---------- 구조화 ----------
+
+
+class IdeaSpec(Strict):
+    problem: str = ""
+    mechanism: str = ""
+    technology: list[str] = []
+    users: list[str] = []
+    claims: list[str] = []
+    missing_or_ambiguous: list[str] = []
+
+
+class RubricCriterion(Strict):
+    name: str
+    weight: float | None = None  # 공식 배점이 없으면 None
+    quoted_text: str = ""
+
+
+class RubricSpec(Strict):
+    source_id: str = ""
+    contest_title: str = ""
+    has_official_weights: bool = False
+    criteria: list[RubricCriterion] = []
+    submission_requirements: list[str] = []
+    eligibility: list[str] = []
+
+
+class QueryPlan(Strict):
+    ko_terms: list[str] = []
+    en_terms: list[str] = []
+    broader_terms: list[str] = []
+    ipc_cpc_candidates: list[str] = []
+    queries: dict[str, list[str]] = {}  # source_type -> queries
+
+
+# ---------- 근거·판단 ----------
+
+
+class Evidence(Strict):
+    evidence_id: str = Field(default_factory=new_id)
+    source_type: SourceType
+    source_name: str  # 검색 소스 (kipris, openalex, google_search ...)
+    source_identifier: str
+    title: str = ""
+    url: str
+    published_at: str | None = None
+    snippet: str = ""  # 검색 결과 원본 텍스트
+    supporting_span: str = ""
+    retrieved_at: datetime = Field(default_factory=utcnow)
+    access_status: Literal["ok", "unreachable", "not_checked"] = "not_checked"
+    relevance: float | None = None
+    overlapping_axes: list[str] = []
+    differing_axes: list[str] = []
+    verification_status: VerificationStatus = "unavailable"
+    verification_failures: list[str] = []
+
+
+class Judgment(Strict):
+    axis: str
+    label: JudgmentLabel
+    score: float | None = None
+    evidence_ids: list[str] = []
+    counterevidence_ids: list[str] = []
+    rationale: str = ""
+    evaluator_labels: dict[str, str] = {}  # 평가자별 라벨 (불일치 표시)
+
+
+class CriterionEvaluation(Strict):
+    criterion: str
+    weight: float | None = None
+    score: float | None = None  # 공식 배점이 있을 때만
+    label: JudgmentLabel
+    deductions: list[str] = []
+    missing_evidence: list[str] = []
+    quoted_text: str = ""
+    evaluator_scores: dict[str, float | None] = {}
+
+
+class ImprovementItem(Strict):
+    priority: int
+    target: str  # 관련 판단 축 또는 심사항목
+    gap: str  # 부족한 근거·자료 (새 해결책 제안 금지)
+    verification: str  # 확인해야 할 항목
+
+
+class SourceCoverage(Strict):
+    source_name: str
+    source_type: SourceType
+    status: Literal["ok", "failed", "skipped", "rate_limited"]
+    queries: list[str] = []
+    result_count: int = 0
+    searched_at: datetime = Field(default_factory=utcnow)
+    error: str | None = None
+
+
+class DisagreementMetrics(Strict):
+    label_conflicts: int = 0
+    score_range: float | None = None
+    median_absolute_deviation: float | None = None
+    evidence_overlap: float | None = None
+    rounds: int = 0
+
+
+class AuditEntry(Strict):
+    at: datetime = Field(default_factory=utcnow)
+    stage: str
+    event: str
+    detail: str = ""
+
+
+class StageProgress(Strict):
+    key: str
+    label: str
+    status: Literal["pending", "running", "done", "failed", "skipped"] = "pending"
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class Assessment(Strict):
+    assessment_id: str = Field(default_factory=new_id)
+    tenant_id: str
+    idea_group_id: str = Field(default_factory=new_id)
+    version: int = 1
+    parent_assessment_id: str | None = None
+    status: AssessmentStatus = AssessmentStatus.queued
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+    request: AssessmentCreate
+    stages: list[StageProgress] = Field(
+        default_factory=lambda: [StageProgress(key=k, label=l) for k, l in STAGES]
+    )
+    idea_spec: IdeaSpec | None = None
+    rubric_spec: RubricSpec | None = None
+    query_plan: QueryPlan | None = None
+    coverage: list[SourceCoverage] = []
+    evidence: list[Evidence] = []
+    judgments: list[Judgment] = []
+    rubric_evaluation: list[CriterionEvaluation] = []
+    improvements: list[ImprovementItem] = []
+    disagreement: DisagreementMetrics = DisagreementMetrics()
+    uncertainty_notes: list[str] = []
+    audit: list[AuditEntry] = []
+    error: str | None = None
+    models_used: dict[str, str] = {}
+    report_uri: str | None = None
+    lease_expires_at: datetime | None = None
+    attempts: int = 0
+
+
+class AssessmentSummary(Strict):
+    assessment_id: str
+    idea_group_id: str
+    version: int
+    title: str
+    status: AssessmentStatus
+    created_at: datetime
+    updated_at: datetime
