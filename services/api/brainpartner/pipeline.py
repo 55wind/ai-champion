@@ -483,7 +483,9 @@ class Pipeline:
                 label, score = "conflicting", None
             else:
                 label = min([x.label for x in (j, c) if x], key=CONSERVATIVE_ORDER.index)
-                score = round(sum(valid) / len(valid), 1) if (valid and crit.weight) else None
+                # 평가자 스스로 상충·판단 불가로 본 항목은 점수를 내지 않는다(§7.3).
+                scorable = label in ("confirmed", "possible")
+                score = round(sum(valid) / len(valid), 1) if (valid and crit.weight and scorable) else None
             out.append(CriterionEvaluation(
                 criterion=crit.name, weight=crit.weight, score=score, label=label,
                 deductions=_uniq((j.deductions if j else []) + (c.deductions if c else [])),

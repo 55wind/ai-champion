@@ -136,6 +136,32 @@ def test_rubric_with_weights_scores_within_bounds(tmp_path):
         assert r.score is not None and 0 <= r.score <= r.weight
 
 
+def test_unscorable_criterion_label_drops_score(tmp_path):
+    from brainpartner.fake_analyst import rubric_eval
+
+    _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+
+    def uncertain(p, role):
+        out = rubric_eval(p, role)
+        out["items"][0]["label"] = "insufficient_evidence"
+        return out
+
+    from brainpartner.analyst import RubricEvalOut
+
+    pipe.llm.register(RubricEvalOut, uncertain)
+    up = storage.sign_upload("t1", "contest", "c.md", "md")
+    name = up["object_uri"].removeprefix("local://")
+    (storage.root / name).parent.mkdir(parents=True, exist_ok=True)
+    (storage.root / name).write_text("# 공모전\n- 창의성 (40점)\n- 실현가능성 (60점)\n", encoding="utf-8")
+    req = AssessmentCreate.model_validate({"idea": IDEA, "contest": {"file": up["object_uri"]}, "analysis_scope": ["patent"]})
+    a = Assessment(tenant_id="t1", request=req)
+    store.create(a)
+    out = pipe.run(a.assessment_id)
+    first, second = out.rubric_evaluation
+    assert first.label == "insufficient_evidence" and first.score is None
+    assert second.score is not None
+
+
 def test_other_tenant_file_is_rejected(tmp_path):
     _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
     up = storage.sign_upload("other", "idea", "x.txt", "txt")
