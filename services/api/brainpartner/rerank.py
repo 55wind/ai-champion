@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import urlparse
 
 from rank_bm25 import BM25Okapi
 
 from .config import Settings
+from .identity import dedupe_candidates
 from .llm import LLM, cosine
 from .search.base import Candidate
 
@@ -31,23 +31,9 @@ def tokenize(text: str) -> list[str]:
     return toks
 
 
-def canonical_key(c: Candidate) -> str:
-    doi = (c.raw or {}).get("doi")
-    if doi:
-        return "doi:" + doi.lower().replace("https://doi.org/", "")
-    if c.source_type == "patent":
-        return "patent:" + re.sub(r"[^0-9A-Za-z]", "", c.identifier).upper()
-    p = urlparse(c.url)
-    return f"url:{p.netloc.lower().removeprefix('www.')}{p.path.rstrip('/')}"
-
-
 def dedupe(cands: list[Candidate]) -> list[Candidate]:
-    seen: dict[str, Candidate] = {}
-    for c in cands:
-        k = canonical_key(c)
-        if k not in seen or len(c.text) > len(seen[k].text):
-            seen[k] = c
-    return list(seen.values())
+    """출처 유형과 무관한 식별자 키와 내용 유사도로 중복을 제거한다(identity.py)."""
+    return dedupe_candidates(cands)
 
 
 def rerank(settings: Settings, llm: LLM, query_text: str, cands: list[Candidate], top_k: int) -> list[tuple[Candidate, float]]:

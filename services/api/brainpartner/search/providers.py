@@ -77,6 +77,8 @@ class KiprisProvider:
                         if not app_no:
                             continue
                         raw = {child.tag: (child.text or "") for child in item}
+                        # doi.or.kr가 간헐적으로 응답하지 않을 때 쓰는 KIPRIS 상세 페이지(QA M4)
+                        raw["alt_url"] = f"https://www.kipris.or.kr/khome/detail/newWindow.do?tab=biblio&applno={app_no}"
                         out.setdefault(
                             app_no,
                             Candidate(

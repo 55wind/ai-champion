@@ -93,6 +93,8 @@ class IdeaSpec(Strict):
     users: list[str] = Field(default_factory=list, max_length=10)
     claims: list[str] = Field(default_factory=list, max_length=10)
     missing_or_ambiguous: list[str] = Field(default_factory=list, max_length=10)
+    # 사용자가 원문에 직접 제시한 수요·실증 자료(설문, 통계, 시제품 측정값 등). 외부에서 검증되지 않은 사용자 제공 근거(QA H2)
+    user_evidence: list[str] = Field(default_factory=list, max_length=8)
 
 
 class RubricCriterion(Strict):
@@ -152,6 +154,7 @@ class Evidence(Strict):
     differing_axes: list[str] = []
     verification_status: VerificationStatus = "unavailable"
     verification_failures: list[str] = []
+    classification_note: str = ""  # 출처 유형을 정한 근거(수집 채널과 다를 수 있음)
 
 
 class Judgment(Strict):

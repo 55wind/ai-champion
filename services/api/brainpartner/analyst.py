@@ -42,6 +42,10 @@ class QueryPlanOut(BaseModel):
 
 class CandidateAssessment(BaseModel):
     candidate_key: str
+    document_type: Literal["patent", "paper", "product_service", "contest_award", "news", "other"] = Field(
+        default="other",
+        description="원문의 실제 성격. contest_award는 공모전·경진대회 수상 기록이 원문에 명시된 경우에만",
+    )
     relevance: float = Field(ge=0, le=1)
     overlapping_axes: list[Literal["problem", "mechanism", "technology", "users", "claims"]] = []
     differing_axes: list[Literal["problem", "mechanism", "technology", "users", "claims"]] = []
@@ -133,7 +137,9 @@ class Analyst:
     def structure_idea(self, title: str, description: str, file_text: str, team_context: str) -> IdeaSpec:
         prompt = (
             "사용자 아이디어를 5축(problem, mechanism, technology, users, claims)으로 구조화하라. "
-            "원문에 없는 내용을 보태지 말고, 빠졌거나 모호한 정보는 missing_or_ambiguous에 적어라.\n\n"
+            "원문에 없는 내용을 보태지 말고, 빠졌거나 모호한 정보는 missing_or_ambiguous에 적어라. "
+            "user_evidence에는 사용자가 직접 제시한 수요·실증 자료(설문·인터뷰 결과, 통계 수치, 시제품 측정값, 협약·자문 등)를 "
+            "원문 문장 그대로 옮겨라. 이런 자료가 있으면 missing_or_ambiguous에 '근거 없음'으로 적지 마라.\n\n"
             f"제목: {title}\n\n"
             + untrusted("idea_description", description)
             + ("\n\n" + untrusted("idea_file", file_text) if file_text else "")
@@ -168,13 +174,16 @@ class Analyst:
 
     def assess_candidates(self, idea: IdeaSpec, candidates: list[dict]) -> RelevanceOut:
         blocks = "\n\n".join(
-            f"[candidate_key={c['key']}] 유형={c['source_type']} 제목={c['title']}\n" + untrusted(c["key"], c["text"], 2500)
+            f"[candidate_key={c['key']}] 수집 채널={c['source_type']} 주소={c.get('host', '')} 제목={c['title']}\n"
+            + untrusted(c["key"], c["text"], 2500)
             for c in candidates
         )
         prompt = (
             "각 후보가 아이디어와 얼마나 유사한지 판단하라. relevance는 0~1, 겹치는 축과 다른 축을 고르고, "
             "supporting_span에는 후보 원문에서 유사성을 보여주는 문장을 **글자 그대로** 복사하라(없으면 빈 문자열). "
-            "candidate_key는 주어진 값만 사용하라.\n\n"
+            "document_type에는 수집 채널과 상관없이 원문의 실제 성격을 적어라: 특허 공보면 patent, 논문이면 paper, "
+            "제품·앱·서비스 소개면 product_service, 공모전·경진대회에서 수상했다는 기록이 원문에 명시되어 있을 때만 contest_award, "
+            "일반 기사면 news. candidate_key는 주어진 값만 사용하라.\n\n"
             f"아이디어 구조(JSON): {idea.model_dump_json()}\n\n{blocks}"
         )
         return self.llm.generate("judge", BASE_SYSTEM, prompt, RelevanceOut, {"idea": idea.model_dump(), "candidates": candidates})
@@ -194,9 +203,13 @@ class Analyst:
             "- 해당 소스 검색이 failed/skipped/rate_limited이면 search_incomplete를 고려하라.\n"
             "- 검색 결과가 없다는 이유로 새롭다고 단정하지 마라.\n"
             "- feasibility는 사용자가 제공한 일정·예산·역량 정보가 없으면 insufficient_evidence.\n"
+            "- '사용자 제공 근거'는 사용자가 원문에 제시한 자료로, 외부에서 검증되지 않았다. 이 자료가 있는데 '제시되지 않았다'고 쓰지 마라. "
+            "demand_evidence·feasibility 판단에서 반드시 언급하되, 외부 검증 근거 없이 사용자 제공 근거만으로는 confirmed가 아니라 possible로 판단하고 "
+            "rationale에 '사용자 제공(외부 검증 안 됨)'이라고 밝혀라.\n"
             "- evidence_keys/counterevidence_keys에는 주어진 evidence_key만 넣어라.\n"
             "- 축들을 하나의 종합 점수로 합치지 마라.\n\n"
-            f"아이디어 구조: {idea.model_dump_json()}\n"
+            f"아이디어 구조: {idea.model_dump_json(exclude={'user_evidence'})}\n"
+            + untrusted("user_provided_evidence", "\n".join(f"- {u}" for u in idea.user_evidence) or "(없음)") + "\n"
             f"검색 커버리지: {json.dumps(coverage, ensure_ascii=False)}\n"
             f"근거 목록: {json.dumps(evidence, ensure_ascii=False)}\n"
             f"공모전 요강 구조: {rubric.model_dump_json() if rubric else '없음'}\n"
@@ -282,7 +295,8 @@ class Analyst:
         prompt = (
             "판단 결과에서 점수나 판단 확실성을 높일 가능성이 큰 '부족한 근거·자료'를 우선순위로 정리하라. "
             "gap에는 무엇이 부족한지(예: 시장 수요 통계 없음, 핵심 메커니즘이 선행사례와 겹치는 부분의 차이 설명 없음, 팀 역량 증빙 없음), "
-            "verification에는 사용자가 확인해야 할 항목을 적어라. 새로운 기능·해결책·대체 아이디어는 절대 제안하지 마라. 최대 7개.\n\n"
+            "verification에는 사용자가 확인해야 할 항목을 적어라. 새로운 기능·해결책·대체 아이디어는 절대 제안하지 마라. "
+            "아이디어 구조의 user_evidence에 이미 있는 자료를 없다고 요구하지 말고, 필요하면 그 자료의 표본·출처를 외부에서 확인할 수 있게 하라는 항목으로 적어라. 최대 7개.\n\n"
             f"아이디어 구조: {idea.model_dump_json()}\n판단: {json.dumps(judgments, ensure_ascii=False)}\n"
             f"모의 평가: {json.dumps(rubric_eval, ensure_ascii=False)}"
         )

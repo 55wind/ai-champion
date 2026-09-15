@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import logging
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Callable
+from urllib.parse import urlparse
 
 from .analyst import Analyst, AxisJudgmentOut
 from .config import Settings
@@ -35,6 +37,7 @@ from .models import (
     SourceCoverage,
     utcnow,
 )
+from .identity import DuplicateIndex, classify_source_type
 from .rerank import dedupe, rerank
 from .report import render_markdown
 from .search.base import Candidate
@@ -212,6 +215,14 @@ class Pipeline:
                 if docs.get("contest_text") else None
             )
             a.idea_spec = f_idea.result()
+            # 사용자 제공 근거는 원문에 실제로 있는 문장만 남긴다(모델이 만든 수치 차단).
+            from .verify import span_in_source
+
+            source = f"{idea.description}\n{docs.get('idea_file_text', '')}\n{idea.team_context or ''}"
+            kept = [u for u in a.idea_spec.user_evidence if span_in_source(u, source)]
+            if len(kept) != len(a.idea_spec.user_evidence):
+                self._audit(a, "structure", "user_evidence_unverified_dropped", f"{len(a.idea_spec.user_evidence) - len(kept)}건")
+            a.idea_spec.user_evidence = kept
             if f_rubric:
                 rubric = f_rubric.result()
                 # 인용 문구가 요강에 없으면 배점을 신뢰하지 않는다.
@@ -287,9 +298,20 @@ class Pipeline:
         s = a.idea_spec or IdeaSpec()
         return " ".join([a.request.idea.title, s.problem, s.mechanism, " ".join(s.technology), " ".join(s.claims)])
 
-    def _candidates_to_evidence(self, a: Assessment, cands: list[Candidate]) -> list[Evidence]:
+    def _candidates_to_evidence(
+        self, a: Assessment, cands: list[Candidate], known: list[Candidate] | None = None,
+    ) -> list[Evidence]:
+        """known: 이미 근거로 채택된 문서의 원본. 재검색 회차에서 같은 문서를 다시 채택하지 않는다."""
         assert a.idea_spec
         cands = dedupe(cands)
+        if known:
+            index = DuplicateIndex()
+            for i, k in enumerate(known):
+                index.add(k, f"known{i}")
+            before = len(cands)
+            cands = [c for c in cands if index.find(c) is None]
+            if before != len(cands):
+                self._audit(a, "reconcile", "duplicates_skipped", f"{before - len(cands)}건")
         by_type: dict[str, list[Candidate]] = {}
         for c in cands:
             by_type.setdefault(c.source_type, []).append(c)
@@ -300,7 +322,7 @@ class Pipeline:
             return []
         keyed = {f"C{i + 1}": c for i, c in enumerate(ranked)}
         payload = [
-            {"key": k, "source_type": c.source_type, "title": c.title, "text": c.text[:2500]}
+            {"key": k, "source_type": c.source_type, "host": urlparse(c.url).hostname or "", "title": c.title, "text": c.text[:2500]}
             for k, c in keyed.items()
         ]
         out = self.analyst.assess_candidates(a.idea_spec, payload)
@@ -312,9 +334,14 @@ class Pipeline:
                 continue
             if item.relevance < RELEVANCE_THRESHOLD:
                 continue
+            # 출처 유형은 검색 채널이 아니라 문서의 실제 성격으로 정한다(QA H1).
+            source_type, note = classify_source_type(c, item.document_type)
+            if source_type != c.source_type:
+                self._audit(a, "rerank", "source_type_reclassified", f"{c.source_name}:{c.source_type}→{source_type} ({note})")
             evidence.append(
                 Evidence(
-                    source_type=c.source_type,
+                    source_type=source_type,
+                    classification_note=note,
                     source_name=c.source_name,
                     # 식별자·URL은 검색 원본에서만 복사한다.
                     source_identifier=c.identifier,
@@ -538,10 +565,11 @@ class Pipeline:
                 for c in cov:
                     c.source_name = f"{c.source_name}(재검색{rounds})"
                 a.coverage += cov
-                new_ev = self._candidates_to_evidence(a, cands)
-                known = {(e.source_name, e.source_identifier) for e in a.evidence}
-                new_ev = [e for e in new_ev if (e.source_name, e.source_identifier) not in known]
-                run_gate(a.evidence + new_ev, self._originals(a), a.request.idea.reference_date, self.settings.verify_http)
+                originals = self._originals(a)
+                known = [o for e in a.evidence if (o := originals.get(f"{e.source_name}:{e.source_identifier}"))]
+                # 채널·회차가 달라도 같은 문서(식별자·내용)는 다시 근거로 채택하지 않는다(QA H1).
+                new_ev = self._candidates_to_evidence(a, cands, known=known)
+                run_gate(a.evidence + new_ev, originals, a.request.idea.reference_date, self.settings.verify_http)
                 a.evidence += new_ev
             notes = "; ".join(f"{d.axis}: {d.cause} {d.note}" for d in disputes.issues)
             # 충돌한 심사항목만, 배점이 큰 순서로 상한까지 다시 심사한다(conflicts는 배점 내림차순 정렬).
@@ -556,12 +584,22 @@ class Pipeline:
         _, key_to_id = self._evidence_payload(a)
         a.judgments = self._merge_judgments(a, evals, conflicts, key_to_id)
         a.rubric_evaluation = self._merge_rubric(a, evals, conflicts)
-        remaining_high = [c for c in conflicts if c["kind"] == "axis" and c["axis"] in HIGH_STAKE_AXES]
-        if remaining_high:
+        # 남은 충돌을 모두 열거한다(QA L1). 유사 사례 축의 충돌만 전체 판단 유보 사유가 된다.
+        from .report import AXES
+
+        high = [AXES.get(c["axis"], c["axis"]) for c in conflicts if c["kind"] == "axis" and c["axis"] in HIGH_STAKE_AXES]
+        other_axes = [AXES.get(c["axis"], c["axis"]) for c in conflicts if c["kind"] == "axis" and c["axis"] not in HIGH_STAKE_AXES]
+        criteria = [c["axis"] for c in conflicts if c["kind"] == "criterion"]
+        if high:
             a.uncertainty_notes.append(
-                f"{rounds}회 재검색·재평가 후에도 평가가 상충한 항목이 있어 판단을 유보합니다: "
-                + ", ".join(c["axis"] for c in remaining_high)
+                f"{rounds}회 재검색·재평가 후에도 유사 사례 판단이 상충해 판단을 유보합니다: {', '.join(high)}"
             )
+        if other_axes:
+            a.uncertainty_notes.append(
+                f"평가자 판단이 상충한 기타 축(판단 유보 사유는 아니며 해당 축만 '평가 상충'으로 표시): {', '.join(other_axes)}"
+            )
+        if criteria:
+            a.uncertainty_notes.append(f"심사위원 판단이 상충한 심사항목(점수 미표시): {', '.join(criteria)}")
 
     def _merge_judgments(self, a: Assessment, evals: dict, conflicts: list[dict], key_to_id: dict[str, str]) -> list[Judgment]:
         conflict_axes = {c["axis"] for c in conflicts if c["kind"] == "axis"}
@@ -631,7 +669,7 @@ class Pipeline:
                 label = min([r["label"] for r in group], key=CONSERVATIVE_ORDER.index)
                 # 심사위원 스스로 상충·판단 불가로 본 항목은 점수를 내지 않는다(§7.3).
                 scorable = label in ("confirmed", "possible")
-                score = round(sum(valid) / len(valid), 1) if (valid and crit.weight and scorable) else None
+                score = aggregate_score(valid) if (valid and crit.weight and scorable) else None
             reviews = [
                 JudgeReview(
                     judge_id=r["judge_id"], seat=r["seat"], label=r["label"], score=r["score"],
@@ -693,6 +731,15 @@ class Pipeline:
             # 이력 저장 실패가 사용자 결과를 막지 않도록 하되, 감사 로그에 남긴다.
             log.warning("history record failed: %s", type(e).__name__)
             self._audit(a, "report", "history_failed", type(e).__name__)
+
+
+SCORE_POLICY = "심사위원 점수의 산술 평균을 소수 첫째 자리에서 반올림(0.05 이상 올림)"
+
+
+def aggregate_score(scores: list[float]) -> float:
+    """심사항목 점수 집계의 단일 규칙(QA M1). Python round()의 짝수 맞춤 반올림(15.25→15.2)을 쓰지 않는다."""
+    mean = Decimal(str(sum(scores))) / Decimal(len(scores))
+    return float(mean.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
 def _uniq(xs: list[str]) -> list[str]:

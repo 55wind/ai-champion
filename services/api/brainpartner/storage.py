@@ -28,11 +28,38 @@ class UploadRejected(ValueError):
     pass
 
 
-def validate_upload(settings: Settings, filename: str, size: int) -> str:
+# 용도별 허용 확장자 — 웹 화면의 허용 목록과 같게 유지한다(QA L3).
+PURPOSE_EXTENSIONS = {
+    "idea": {"pdf", "hwp", "hwpx", "docx", "pptx", "txt", "md"},
+    "contest": {"pdf", "hwp", "hwpx", "docx"},
+}
+# 확장자별로 브라우저가 선언할 수 있는 형식. 빈 값과 octet-stream은 형식을 모르는 브라우저를 위해 허용한다(QA L2).
+DECLARED_TYPES = {
+    "pdf": {"application/pdf"},
+    "hwp": {"application/x-hwp", "application/haansofthwp", "application/vnd.hancom.hwp"},
+    "hwpx": {"application/hwp+zip", "application/haansofthwpx", "application/vnd.hancom.hwpx", "application/zip"},
+    "docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+    "pptx": {"application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+    "txt": {"text/plain"},
+    "md": {"text/markdown", "text/x-markdown", "text/plain"},
+}
+UNKNOWN_TYPES = {"", "application/octet-stream"}
+
+
+def validate_upload(settings: Settings, filename: str, size: int, purpose: str = "idea", content_type: str = "") -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in settings.allowed_ext_set:
-        raise UploadRejected(f"허용되지 않는 파일 형식입니다: .{ext or '(없음)'}")
-    if size <= 0 or size > settings.max_upload_bytes:
+    allowed = PURPOSE_EXTENSIONS.get(purpose, set()) & settings.allowed_ext_set
+    if ext not in allowed:
+        label = "공모전 요강" if purpose == "contest" else "아이디어 파일"
+        raise UploadRejected(
+            f"{label}에 허용되지 않는 파일 형식입니다: .{ext or '(없음)'} (허용: {', '.join(sorted(allowed))})"
+        )
+    declared = (content_type or "").split(";", 1)[0].strip().lower()
+    if declared not in UNKNOWN_TYPES and declared not in DECLARED_TYPES.get(ext, set()):
+        raise UploadRejected(f"파일 확장자(.{ext})와 파일 형식({declared})이 일치하지 않습니다.")
+    if size <= 0:
+        raise UploadRejected("파일이 비어 있거나 파일 크기 정보가 올바르지 않습니다.")
+    if size > settings.max_upload_bytes:
         raise UploadRejected(f"파일 크기는 {settings.max_upload_bytes // (1024 * 1024)}MB 이하여야 합니다.")
     return ext
 

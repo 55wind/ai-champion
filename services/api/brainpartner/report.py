@@ -21,6 +21,14 @@ AXES = {
 }
 SOURCE_TYPES = {"patent": "특허", "paper": "논문", "market": "제품·서비스", "contest": "수상작"}
 VERIFY = {"verified": "검증됨", "failed": "근거 검증 실패", "unavailable": "미검증"}
+# 심사항목에는 출처 판단 용어 대신 '근거 충실도' 용어를 쓴다(QA L9). 점수와 별개로 판단 근거가 얼마나 충분한지를 뜻한다.
+RUBRIC_LABELS = {
+    "confirmed": "근거 충분",
+    "possible": "근거 일부",
+    "insufficient_evidence": "근거 부족",
+    "conflicting": "심사위원 상충",
+    "search_incomplete": "검색 불완전",
+}
 STATUS = {"completed": "완료", "withheld": "판단 유보", "failed": "실패", "queued": "대기", "running": "진행 중"}
 
 
@@ -55,6 +63,8 @@ def render_markdown(a: Assessment) -> str:
             f"| 주장 차별점 | {_esc('; '.join(s.claims))} |",
             "",
         ]
+        if s.user_evidence:
+            lines += ["**사용자 제공 근거** (외부 검증 안 됨)", ""] + [f"- {u}" for u in s.user_evidence] + [""]
         if s.missing_or_ambiguous:
             lines += ["**모호하거나 빠진 정보**", ""] + [f"- {m}" for m in s.missing_or_ambiguous] + [""]
 
@@ -76,6 +86,8 @@ def render_markdown(a: Assessment) -> str:
             f"- 원문: {e.url}",
             f"- 겹치는 축: {', '.join(e.overlapping_axes) or '-'} / 다른 축: {', '.join(e.differing_axes) or '-'}",
         ]
+        if e.classification_note:
+            lines.append(f"- 유형 분류: {e.classification_note} (수집 채널 {e.source_name})")
         if e.supporting_span:
             lines.append(f"- 인용: “{e.supporting_span}”")
         if e.verification_failures:
@@ -89,11 +101,13 @@ def render_markdown(a: Assessment) -> str:
         lines += ["## 4. 공모전 모의 평가", ""]
         if not weighted:
             lines += ["공식 배점이 확인되지 않아 비가중 체크리스트로 제시합니다.", ""]
-        lines += ["| 심사항목 | 배점 | 점수 | 상태 |", "|---|---|---|---|"]
+        if weighted:
+            lines += ["점수는 심사위원 점수의 산술 평균을 소수 첫째 자리에서 반올림했습니다(0.05 이상 올림).", ""]
+        lines += ["| 심사항목 | 배점 | 점수 | 근거 충실도 |", "|---|---|---|---|"]
         for r in a.rubric_evaluation:
             w = f"{r.weight:g}" if r.weight else "-"
             sc = f"{r.score:g}" if r.score is not None else "-"
-            lines.append(f"| {_esc(r.criterion)} | {w} | {sc} | {LABELS[r.label]} |")
+            lines.append(f"| {_esc(r.criterion)} | {w} | {sc} | {RUBRIC_LABELS[r.label]} |")
         lines.append("")
         judges = {j.judge_id: j for j in a.judge_panel}
         for r in a.rubric_evaluation:
@@ -102,7 +116,7 @@ def render_markdown(a: Assessment) -> str:
                 lines.append(f"> {r.quoted_text}")
             for rv in r.reviews:
                 j = judges.get(rv.judge_id)
-                sc = f"{rv.score:g}/{r.weight:g}" if (rv.score is not None and r.weight) else LABELS[rv.label]
+                sc = f"{rv.score:g}/{r.weight:g}" if (rv.score is not None and r.weight) else RUBRIC_LABELS[rv.label]
                 lines.append(f"- {j.name if j else rv.judge_id} ({j.expertise if j else ''}) — {sc}: {rv.rationale}")
             lines += [f"- 감점 근거: {d}" for d in r.deductions] + [f"- 증거 부족: {m}" for m in r.missing_evidence] + [""]
         if a.rubric_spec and a.rubric_spec.sources:

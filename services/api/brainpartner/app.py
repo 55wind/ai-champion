@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from .auth import Principal, get_principal
+from .auth import Principal, get_principal, require_verified
 from .config import Settings, get_settings
 from .history import make_history
 from .llm import make_llm
@@ -107,9 +107,9 @@ def create_app(role: str | None = None) -> FastAPI:
 
 def _mount_api(app: FastAPI) -> None:
     @app.post("/v1/uploads:sign")
-    def sign_upload(body: SignUploadRequest, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
+    def sign_upload(body: SignUploadRequest, p: Principal = Depends(require_verified), svc: Services = Depends(get_services)):
         try:
-            ext = validate_upload(svc.settings, body.filename, body.size)
+            ext = validate_upload(svc.settings, body.filename, body.size, body.purpose, body.content_type)
         except UploadRejected as e:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
         return svc.storage.sign_upload(p.tenant_id, body.purpose, body.filename, ext)
@@ -131,7 +131,7 @@ def _mount_api(app: FastAPI) -> None:
         return Response(status_code=200)
 
     @app.post("/v1/assessments", status_code=202, response_model=Assessment)
-    def create_assessment(body: AssessmentCreate, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
+    def create_assessment(body: AssessmentCreate, p: Principal = Depends(require_verified), svc: Services = Depends(get_services)):
         for uri in (body.idea.optional_file, body.contest.file):
             if uri and f"tenants/{p.tenant_id}/" not in uri:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "업로드한 파일만 사용할 수 있습니다.")

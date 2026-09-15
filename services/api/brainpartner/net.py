@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
@@ -46,8 +47,6 @@ class FetchResult:
 
 def normalize_date(value: str | None) -> str | None:
     """다양한 날짜 표기를 YYYY-MM-DD(또는 YYYY-MM, YYYY)로 정규화한다. 해석할 수 없으면 None."""
-    import re
-
     if not value:
         return None
     s = value.strip()
@@ -71,8 +70,49 @@ def normalize_date(value: str | None) -> str | None:
         return None
 
 
+_DATE = r"((?:19|20)\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})"
+_LABELED_DATE = re.compile(r"(?:기사\s*입력|입력|등록일?|작성일?|게재일?|발행일?|보도일?|승인|게시일?|Published|Posted)\s*[:：]?\s*" + _DATE, re.I)
+_ANY_DATE = re.compile(_DATE)
+
+
+def _ymd(m: re.Match) -> str | None:
+    return normalize_date(f"{m.group(1)}-{m.group(2)}-{m.group(3)}")
+
+
+def extract_published_date(soup: BeautifulSoup, text: str) -> str | None:
+    """기사 작성·보도일 추출(QA M3). 메타 → JSON-LD → <time> → '입력/등록' 라벨 → 본문 앞부분 첫 날짜 순."""
+    import json as _json
+
+    for s in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = _json.loads(s.string or "")
+        except Exception:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            if isinstance(item, dict):
+                for key in ("datePublished", "dateCreated", "uploadDate"):
+                    d = normalize_date(str(item.get(key) or ""))
+                    if d:
+                        return d
+    for t in soup.find_all(["time", "meta"], attrs={"itemprop": re.compile("datePublished", re.I)}):
+        d = normalize_date(t.get("datetime") or t.get("content") or t.get_text())
+        if d:
+            return d
+    for t in soup.find_all("time"):
+        d = normalize_date(t.get("datetime") or t.get_text(" ").strip())
+        if d:
+            return d
+    m = _LABELED_DATE.search(text)
+    if m:
+        return _ymd(m)
+    # 라벨이 없으면 본문 앞부분(제목·바이라인 영역)의 첫 날짜만 인정한다. 본문 깊은 곳의 날짜는 사건 일자일 수 있다.
+    m = _ANY_DATE.search(text[:600])
+    return _ymd(m) if m else None
+
+
 def html_to_text(html: bytes | str) -> tuple[str, str, str, str | None]:
     soup = BeautifulSoup(html, "html.parser")
+    ld_soup = BeautifulSoup(html, "html.parser")  # JSON-LD는 script 제거 전에 읽는다
     for tag in soup(["script", "style", "noscript", "svg", "iframe"]):
         tag.decompose()
     title = (soup.title.string or "").strip() if soup.title and soup.title.string else ""
@@ -87,6 +127,8 @@ def html_to_text(html: bytes | str) -> tuple[str, str, str, str | None]:
         if name == "og:title" and not title:
             title = (m.get("content") or "").strip()
     text = " ".join(soup.get_text(" ").split())
+    if not published:
+        published = extract_published_date(ld_soup, text)
     return text, title, desc, published
 
 

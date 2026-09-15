@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     runtime: Literal["local", "gcp"] = "local"
     auth_mode: Literal["dev", "firebase"] = "dev"
     llm_provider: Literal["fake", "gemini"] = "fake"
+    # 이메일 인증을 마친 계정만 업로드·검증 요청 가능(배포 환경에서 켬)
+    require_verified_email: bool = False
 
     # Google Cloud
     gcp_project: str = ""

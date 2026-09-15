@@ -45,6 +45,8 @@ def idea_spec(p: dict, _role: str) -> dict:
         "users": [],
         "claims": claims[:3],
         "missing_or_ambiguous": missing,
+        # 숫자와 설문·측정 표현이 함께 있는 문장을 사용자 제공 근거로 본다
+        "user_evidence": [s for s in sents if re.search(r"\d", s) and re.search(r"설문|조사|통계|측정|인터뷰|명", s)][:8],
     }
 
 
@@ -89,7 +91,7 @@ def relevance(p: dict, _role: str) -> dict:
                 span = s[:300]
                 break
         items.append({
-            "candidate_key": c["key"], "relevance": round(min(1.0, rel * 1.5), 3),
+            "candidate_key": c["key"], "document_type": c.get("fake_document_type", "other"), "relevance": round(min(1.0, rel * 1.5), 3),
             "overlapping_axes": ["problem"] if rel > 0.2 else [], "differing_axes": ["users"], "supporting_span": span,
         })
     return {"items": items}

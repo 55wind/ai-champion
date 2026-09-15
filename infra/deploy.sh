@@ -57,7 +57,7 @@ deploy_api() {
   [[ "${SKIP_BUILD:-}" == "1" ]] || build api "$ROOT/services/api"
   gc run deploy bp-api --image "${AR}/api:${TAG}" --region "$REGION" \
     --service-account "$API_SA" --allow-unauthenticated \
-    --set-env-vars "^@^$(common_env | tr ',' '@')@BP_ROLE=api@BP_CORS_ORIGINS=${WEB_ORIGINS}" \
+    --set-env-vars "^@^$(common_env | tr ',' '@')@BP_ROLE=api@BP_REQUIRE_VERIFIED_EMAIL=true@BP_CORS_ORIGINS=${WEB_ORIGINS}" \
     --set-secrets "BP_DATABASE_URL=database-url:latest" \
     --add-cloudsql-instances "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}" \
     --memory 512Mi --cpu 1 --concurrency 40 --max-instances 5 --timeout 60 --quiet

@@ -241,6 +241,7 @@ class FakeLLM:
         self.grounded: dict[str, list[GroundedResult]] = {}
         self.url_texts: dict[str, str] = {}
         self.calls: list[tuple[str, str]] = []
+        self.prompts: list[tuple[str, str]] = []
 
     def register(self, schema: type[BaseModel], fn: Callable[[dict, str], dict]) -> None:
         self.handlers[schema.__name__] = fn
@@ -250,6 +251,7 @@ class FakeLLM:
 
     def generate(self, role: Role, system: str, prompt: str, schema: type[T], payload: dict) -> T:
         self.calls.append((role, schema.__name__))
+        self.prompts.append((schema.__name__, prompt))
         fn = self.handlers.get(schema.__name__)
         if fn is None:
             raise LLMError(f"FakeLLM handler missing for {schema.__name__}")
