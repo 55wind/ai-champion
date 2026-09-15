@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getAssessment, listVersions } from "../../api/client";
 import type { Assessment, AssessmentSummary, JudgmentLabel } from "../../api/types";
 import { formatDateTime, formatNumber } from "../../lib/format";
+import { axisText } from "../../lib/labels";
 import { Card, EmptyState, JudgmentBadge, SectionHeader, StatusBadge } from "../common";
 import { Callout } from "../seed/callout";
 import { IconArrowClockwiseLine, IconExclamationmarkCircleFill } from "../seed/icons";
@@ -80,7 +81,7 @@ function CompareTables({ current, other }: { current: Assessment; other: Assessm
                   const r = right.judgments.find((j) => j.axis === axis)?.label;
                   return (
                     <tr key={axis} className={l !== r ? "bp-changed" : undefined}>
-                      <td>{axis}</td>
+                      <td>{axisText(axis)}</td>
                       <td>
                         <LabelCell label={l} />
                       </td>

@@ -2,6 +2,7 @@ import { Badge, Box, HStack, Text, VStack } from "@seed-design/react";
 import type { Evidence, Judgment, JudgmentLabel } from "../../api/types";
 import { formatNumber } from "../../lib/format";
 import {
+  axisText,
   JUDGMENT_DESCRIPTION,
   JUDGMENT_LABEL_ORDER,
   judgmentLabelText,
@@ -123,7 +124,7 @@ export function JudgmentsSection({ judgments, evidence }: { judgments: Judgment[
             <VStack gap="x3">
               <HStack justify="space-between" align="center" gap="x3" wrap>
                 <Text as="h3" textStyle="t5Bold" color="fg.neutral">
-                  {j.axis}
+                  {axisText(j.axis)}
                 </Text>
                 <HStack gap="x2" align="center">
                   {j.score !== null && (

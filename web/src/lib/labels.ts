@@ -145,6 +145,13 @@ const AXIS_KEY_LABEL: Record<string, string> = {
   user: "사용자",
   claims: "차별점",
   claim: "차별점",
+  // 판단 축 (services/api/brainpartner/pipeline.py, 기획서 §7.1)
+  patent_paper_similarity: "특허·논문 유사성",
+  market_overlap: "시장 중복성",
+  contest_overlap: "공모전 중복성",
+  contest_fit: "공고 적합도",
+  feasibility: "실현가능성",
+  demand_evidence: "수요 근거",
 };
 
 /** evidence.overlapping_axes 등에 영문 키가 오면 한글로 바꾼다. */
