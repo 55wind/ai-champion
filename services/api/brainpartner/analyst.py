@@ -191,14 +191,19 @@ class Analyst:
     def judge_axes(
         self, evaluator: Literal["judge", "critic"], idea: IdeaSpec, evidence: list[dict],
         coverage: list[dict], team_context: str, rubric: RubricSpec | None, dispute_notes: str = "",
+        include_contest_overlap: bool = True,
     ) -> JudgmentsOut:
         stance = (
             "너는 독립 평가자다." if evaluator == "judge"
             else "너는 비판 평가자다. 유사성 과대평가와 근거 없는 확신을 특히 경계하고, 반대 근거를 적극적으로 찾는다."
         )
         prompt = (
-            f"{stance} 다음 6개 축을 각각 판단하라: patent_paper_similarity(특허·논문 유사성), market_overlap(시장 중복성), "
-            "contest_overlap(공모전 수상작 중복성), contest_fit(공고 적합도), feasibility(실현가능성), demand_evidence(수요 근거).\n"
+            f"{stance} 다음 축을 각각 판단하라: patent_paper_similarity(특허·논문 유사성), market_overlap(시장 중복성), "
+            + ("contest_overlap(공모전 수상작 중복성), " if include_contest_overlap else "")
+            + "contest_fit(공고 적합도), feasibility(실현가능성), demand_evidence(수요 근거).\n"
+            + ("" if include_contest_overlap else
+               "- 공모전 수상작 중복성은 이번 판단 대상이 아니다. 이 축을 출력하거나 수상작 검색을 언급하지 마라.\n")
+            +
             "- 검증된 근거(verification_status=verified)만 confirmed의 근거가 될 수 있다.\n"
             "- 해당 소스 검색이 failed/skipped/rate_limited이면 search_incomplete를 고려하라.\n"
             "- 검색 결과가 없다는 이유로 새롭다고 단정하지 마라.\n"

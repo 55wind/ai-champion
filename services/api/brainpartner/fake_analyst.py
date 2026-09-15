@@ -91,7 +91,7 @@ def relevance(p: dict, _role: str) -> dict:
                 span = s[:300]
                 break
         items.append({
-            "candidate_key": c["key"], "document_type": c.get("fake_document_type", "other"), "relevance": round(min(1.0, rel * 1.5), 3),
+            "candidate_key": c["key"], "document_type": "contest_award" if ("수상" in c["text"] and "공모전" in c["text"]) else "other", "relevance": round(min(1.0, rel * 1.5), 3),
             "overlapping_axes": ["problem"] if rel > 0.2 else [], "differing_axes": ["users"], "supporting_span": span,
         })
     return {"items": items}

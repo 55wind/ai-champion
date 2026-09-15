@@ -404,8 +404,9 @@ class Pipeline:
         team = a.request.idea.team_context or ""
         rubric = a.rubric_spec if a.rubric_spec and a.rubric_spec.criteria else None
         with ContextThreadPool(max_workers=4) as ex:
-            fj = ex.submit(self.analyst.judge_axes, "judge", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
-            fc = ex.submit(self.analyst.judge_axes, "critic", a.idea_spec, evidence, coverage, team, rubric, dispute_notes)
+            with_contest = "contest_archive" not in a.omitted_sections
+            fj = ex.submit(self.analyst.judge_axes, "judge", a.idea_spec, evidence, coverage, team, rubric, dispute_notes, with_contest)
+            fc = ex.submit(self.analyst.judge_axes, "critic", a.idea_spec, evidence, coverage, team, rubric, dispute_notes, with_contest)
             reviews: list[dict] = []
             if rubric:
                 only = set(recheck) if recheck is not None else None
@@ -524,7 +525,33 @@ class Pipeline:
         with ContextThreadPool(max_workers=max(1, self.settings.llm_max_concurrency)) as ex:
             return list(ex.map(one, panel))
 
+    def _omit_contest_archive_if_empty(self, a: Assessment) -> None:
+        """수상작 검색을 했지만 실제 수상 기록(검증 실패 제외)이 없으면 수상작 영역을 결과에서 뺀다.
+
+        '근거 부족' 같은 판단도 만들지 않도록 평가 전에 결정한다. 수행 사실은 감사 로그에 남긴다.
+        """
+        if "contest_archive" in a.omitted_sections:
+            return
+        if "contest_archive" not in a.request.analysis_scope:
+            # 사용자가 수상작 검색을 고르지 않았으면 해당 판단도 만들지 않는다.
+            a.omitted_sections.append("contest_archive")
+            return
+        found = [e for e in a.evidence if e.source_type == "contest" and e.verification_status != "failed"]
+        if found:
+            return
+        dropped = [e for e in a.evidence if e.source_type == "contest"]
+        a.evidence = [e for e in a.evidence if e.source_type != "contest"]
+        searched = [c for c in a.coverage if c.source_type == "contest"]
+        a.coverage = [c for c in a.coverage if c.source_type != "contest"]
+        a.omitted_sections.append("contest_archive")
+        self._audit(
+            a, "evaluate", "contest_archive_omitted",
+            f"수상작 검색 {len(searched)}회, 결과 {sum(c.result_count for c in searched)}건, "
+            f"수상 기록으로 확인된 근거 0건(검증 실패 {len(dropped)}건 제외)",
+        )
+
     def _evaluate(self, a: Assessment) -> None:
+        self._omit_contest_archive_if_empty(a)
         if not self.store.claim_step(a.assessment_id, "evaluate"):
             if self.store.get_artifact(a.assessment_id, "evaluations") is not None:
                 return
@@ -540,9 +567,10 @@ class Pipeline:
         conflicts: list[dict] = []
         rounds = 0
         while True:
+            skip = {"contest_overlap"} if "contest_archive" in a.omitted_sections else set()
             metrics, conflicts = measure(
-                [AxisJudgmentOut.model_validate(x) for x in evals.get("judge", [])],
-                [AxisJudgmentOut.model_validate(x) for x in evals.get("critic", [])],
+                [AxisJudgmentOut.model_validate(x) for x in evals.get("judge", []) if x["axis"] not in skip],
+                [AxisJudgmentOut.model_validate(x) for x in evals.get("critic", []) if x["axis"] not in skip],
                 evals.get("rubric_reviews", []), weights, self.settings.score_conflict_total_ratio,
             )
             metrics.rounds = rounds
@@ -610,7 +638,10 @@ class Pipeline:
         for c in a.coverage:
             cov_status.setdefault(c.source_type, []).append(c.status)
         out: list[Judgment] = []
-        for axis in ["patent_paper_similarity", "market_overlap", "contest_overlap", "contest_fit", "feasibility", "demand_evidence"]:
+        axes = ["patent_paper_similarity", "market_overlap", "contest_overlap", "contest_fit", "feasibility", "demand_evidence"]
+        if "contest_archive" in a.omitted_sections:
+            axes.remove("contest_overlap")
+        for axis in axes:
             j, c = judge.get(axis), critic.get(axis)
             if not j and not c:
                 continue

@@ -130,7 +130,10 @@ export function EvidenceSection({ evidence }: { evidence: Evidence[] }) {
   const groups = SOURCE_TYPE_ORDER.map((t) => ({
     type: t,
     items: evidence.filter((e) => e.source_type === t),
-  }));
+  })).filter(
+    // 수상작은 실제 수상 기록을 찾았을 때만 보여준다. 없으면 묶음 자체를 표시하지 않는다.
+    (g) => g.type !== "contest" || g.items.length > 0,
+  );
   const failed = evidence.filter((e) => e.verification_status === "failed").length;
 
   return (

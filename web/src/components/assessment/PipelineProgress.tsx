@@ -86,7 +86,12 @@ export function PipelineProgress({ assessment, showCoverage = true }: { assessme
         <Card>
           <VStack gap="x4">
             <SectionHeader title="지금까지의 검색 커버리지" description="출처별 검색 성공 여부와 질의가 실시간으로 채워져요." />
-            <CoverageList coverage={assessment.coverage} />
+            <CoverageList
+              coverage={assessment.coverage.filter(
+                // 수상작 검색은 수상 기록이 근거로 채택된 경우에만 보여준다.
+                (c) => c.source_type !== "contest" || assessment.evidence.some((e) => e.source_type === "contest"),
+              )}
+            />
           </VStack>
         </Card>
       )}

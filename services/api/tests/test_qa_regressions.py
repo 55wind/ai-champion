@@ -186,13 +186,63 @@ def test_all_conflicting_axes_are_listed(tmp_path):
                 j["label"] = "confirmed" if role == "judge" else "insufficient_evidence"
         return out
 
-    _, store, _, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    _, store, _, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()]), StaticProvider("web_contest", "contest", [AWARD])])
     pipe.llm.register(JudgmentsOut, split)
-    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "analysis_scope": ["patent"]}))
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "analysis_scope": ["patent", "contest_archive"]}))
     store.create(a)
     out = pipe.run(a.assessment_id)
     notes = " ".join(out.uncertainty_notes)
     assert "공모전 중복성" in notes and "수요 근거" in notes
+
+
+# ---------- 수상 기록이 없으면 수상작 영역을 결과에서 뺀다 ----------
+
+AWARD = cand(
+    "web_contest", "contest", "https://univ.example.ac.kr/notice/77",
+    text="2025 캠퍼스 아이디어 공모전에서 카메라와 인공지능으로 장애물을 인식해 진동으로 알려주는 시각장애인 지팡이가 최우수상을 수상했다.",
+    title="공모전 수상작 발표",
+)
+NOT_AWARD = cand(
+    "web_contest", "contest", "https://play.google.com/store/apps/details?id=kr.cane",
+    text="카메라와 인공지능으로 장애물을 인식해 진동으로 알려주는 시각장애인 지팡이 앱",
+    title="스마트 지팡이 앱",
+)
+
+
+def _run(tmp_path, providers, scope):
+    _, store, _, pipe = make_pipeline(tmp_path, providers)
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "analysis_scope": scope}))
+    store.create(a)
+    return pipe.run(a.assessment_id)
+
+
+def _assert_contest_hidden(out):
+    assert "contest_archive" in out.omitted_sections
+    assert all(j.axis != "contest_overlap" for j in out.judgments)
+    assert all(e.source_type != "contest" for e in out.evidence)
+    assert all(c.source_type != "contest" for c in out.coverage)
+    from brainpartner.report import render_markdown
+
+    md = render_markdown(out)
+    assert "공모전 중복성" not in md and "수상작" not in md
+
+
+def test_contest_section_hidden_when_no_award_found(tmp_path):
+    out = _run(tmp_path, [StaticProvider("kipris", "patent", [patent()]), StaticProvider("web_contest", "contest", [NOT_AWARD])],
+               ["patent", "contest_archive"])
+    _assert_contest_hidden(out)
+    assert any(e.event == "contest_archive_omitted" for e in out.audit)  # 검색 수행 사실은 감사 로그에만
+
+
+def test_contest_section_hidden_when_not_in_scope(tmp_path):
+    _assert_contest_hidden(_run(tmp_path, [StaticProvider("kipris", "patent", [patent()])], ["patent"]))
+
+
+def test_contest_section_shown_when_award_found(tmp_path):
+    out = _run(tmp_path, [StaticProvider("web_contest", "contest", [AWARD])], ["contest_archive"])
+    assert out.omitted_sections == []
+    assert any(e.source_type == "contest" for e in out.evidence)
+    assert any(j.axis == "contest_overlap" for j in out.judgments)
 
 
 # ---------- L2·L3·L5 ----------

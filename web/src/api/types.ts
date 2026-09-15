@@ -226,6 +226,8 @@ export interface Assessment {
   judgments: Judgment[];
   rubric_evaluation: CriterionEvaluation[];
   judge_panel?: JudgeProfile[];
+  /** 결과에서 뺀 영역. "contest_archive": 수상 기록을 찾지 못해 수상작 관련 판단·목록을 표시하지 않음 */
+  omitted_sections?: string[];
   improvements: ImprovementItem[];
   disagreement: DisagreementMetrics;
   uncertainty_notes: string[];

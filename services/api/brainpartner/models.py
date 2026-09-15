@@ -296,6 +296,8 @@ class Assessment(Strict):
     models_used: dict[str, str] = {}
     report_uri: str | None = None
     usage: UsageStats = UsageStats()
+    # 결과에서 뺀 영역. "contest_archive": 수상작 검색을 했지만 실제 수상 기록을 찾지 못해 수상작 관련 판단·목록·검색 기록을 표시하지 않음
+    omitted_sections: list[str] = []
     lease_expires_at: datetime | None = None
     attempts: int = 0
 
