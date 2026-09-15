@@ -37,11 +37,12 @@ class Settings(BaseSettings):
     # 모델 설정값
     # 2026-09-15 brainpartner-dev-2609 / location=global 에서 호출 확인한 GA 모델.
     # 배포 시점에 목록을 다시 확인하고 환경 변수로 교체한다.
-    model_structure: str = "gemini-3.8-flash"
+    # gemini-3.8-flash는 dev 프로젝트에서 429·지연이 잦아 기본값에서 제외했다.
+    model_structure: str = "gemini-3.5-flash"
     model_expand: str = "gemini-3.5-flash-lite"
     model_judge: str = "gemini-2.5-pro"
-    model_critic: str = "gemini-3.8-flash"  # 판단 모델과 다른 세대·계열
-    model_search_grounding: str = "gemini-3.8-flash"
+    model_critic: str = "gemini-3.5-flash"  # 판단 모델과 다른 세대·계열
+    model_search_grounding: str = "gemini-3.5-flash-lite"
     model_embedding: str = "gemini-embedding-2"
     llm_max_concurrency: int = 4
     grounding_max_concurrency: int = 2

@@ -145,7 +145,7 @@ class OpenAlexProvider:
                                 title=w.get("display_name") or w.get("title") or "",
                                 url=url,
                                 text=_openalex_abstract(w.get("abstract_inverted_index")),
-                                published_at=w.get("publication_date"),
+                                published_at=net.normalize_date(w.get("publication_date")),
                                 raw={"openalex_id": w.get("id"), "doi": w.get("doi"), "cited_by_count": w.get("cited_by_count")},
                                 query=q,
                             ),
@@ -162,12 +162,17 @@ class OpenAlexProvider:
 class GroundedWebProvider:
     """Google 검색 그라운딩 기반 웹 소스."""
 
-    def __init__(self, settings: Settings, llm: LLM, name: str, source_type: SourceType, site_hint: str = ""):
+    def __init__(
+        self, settings: Settings, llm: LLM, name: str, source_type: SourceType,
+        site_hint: str = "", allowed_domains: tuple[str, ...] = (),
+    ):
         self.settings = settings
         self.llm = llm
         self.name = name
         self.source_type = source_type
         self.site_hint = site_hint
+        # 도메인 허용 목록이 있으면 그 밖의 결과는 이 출처 유형으로 분류하지 않는다(§10.3).
+        self.allowed_domains = allowed_domains
 
     def _materialize(self, uri: str, title: str, query: str) -> Candidate | None:
         try:
@@ -178,6 +183,9 @@ class GroundedWebProvider:
             return None
         final = page.final_url
         p = urlparse(final)
+        host = p.netloc.lower()
+        if self.allowed_domains and not any(host == d or host.endswith("." + d) for d in self.allowed_domains):
+            return None
         ident = f"{p.netloc}{p.path}".rstrip("/")
         return Candidate(
             source_type=self.source_type,
@@ -186,7 +194,7 @@ class GroundedWebProvider:
             title=page.title or title,
             url=final,
             text=(page.description + " " + page.text[:4000]).strip(),
-            published_at=page.published_at,
+            published_at=net.normalize_date(page.published_at),
             raw={"grounding_title": title, "http_status": page.status},
             query=query,
         )
@@ -230,7 +238,10 @@ def build_providers(settings: Settings, llm: LLM, scope: list[str]) -> list:
     providers: list = []
     if "patent" in scope:
         providers.append(KiprisProvider(settings))
-        providers.append(GroundedWebProvider(settings, llm, "google_patents", "patent", "site:patents.google.com"))
+        providers.append(GroundedWebProvider(
+            settings, llm, "google_patents", "patent", "site:patents.google.com",
+            allowed_domains=("patents.google.com",),
+        ))
     if "paper" in scope:
         providers.append(OpenAlexProvider(settings))
     if "market" in scope:

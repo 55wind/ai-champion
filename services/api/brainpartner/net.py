@@ -44,6 +44,33 @@ class FetchResult:
     published_at: str | None = None
 
 
+def normalize_date(value: str | None) -> str | None:
+    """다양한 날짜 표기를 YYYY-MM-DD(또는 YYYY-MM, YYYY)로 정규화한다. 해석할 수 없으면 None."""
+    import re
+
+    if not value:
+        return None
+    s = value.strip()
+    m = re.match(r"^(\d{4})[-./](\d{1,2})[-./](\d{1,2})", s)
+    if m:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return f"{y:04d}-{mo:02d}-{d:02d}" if 1900 <= y <= 2100 and 1 <= mo <= 12 and 1 <= d <= 31 else None
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})$", s)
+    if m and 1 <= int(m.group(2)) <= 12:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    m = re.match(r"^(\d{4})[-./](\d{1,2})$", s)
+    if m and 1 <= int(m.group(2)) <= 12:
+        return f"{m.group(1)}-{int(m.group(2)):02d}"
+    if re.fullmatch(r"(19|20)\d{2}", s):
+        return s
+    try:
+        from email.utils import parsedate_to_datetime
+
+        return parsedate_to_datetime(s).date().isoformat()
+    except Exception:
+        return None
+
+
 def html_to_text(html: bytes | str) -> tuple[str, str, str, str | None]:
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "svg", "iframe"]):
@@ -56,7 +83,7 @@ def html_to_text(html: bytes | str) -> tuple[str, str, str, str | None]:
         if name in ("description", "og:description") and not desc:
             desc = (m.get("content") or "").strip()
         if name in ("article:published_time", "citation_publication_date", "date", "dc.date") and not published:
-            published = (m.get("content") or "").strip()[:10] or None
+            published = normalize_date(m.get("content"))
         if name == "og:title" and not title:
             title = (m.get("content") or "").strip()
     text = " ".join(soup.get_text(" ").split())

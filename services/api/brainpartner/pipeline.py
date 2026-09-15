@@ -55,6 +55,10 @@ HIGH_STAKE_AXES = set(AXIS_SOURCES)
 CONSERVATIVE_ORDER = ["conflicting", "search_incomplete", "insufficient_evidence", "possible", "confirmed"]
 
 
+class LeaseHeld(RuntimeError):
+    """다른 실행이 임대를 보유 중. Pub/Sub가 나중에 재전달하도록 non-2xx로 응답한다."""
+
+
 class Pipeline:
     def __init__(
         self,
@@ -80,8 +84,12 @@ class Pipeline:
     def run(self, assessment_id: str) -> Assessment | None:
         a = self.store.acquire_lease(assessment_id, LEASE_SECONDS)
         if a is None:
-            log.info("skip: lease held or terminal", extra={"assessment_id": assessment_id})
-            return self.store.get(assessment_id)
+            current = self.store.get(assessment_id)
+            if current is not None and current.status.value not in ("completed", "withheld", "failed"):
+                # 다른 Worker가 실행 중이다. 메시지를 ack하지 않도록 호출자에게 알린다.
+                raise LeaseHeld(assessment_id)
+            log.info("skip: terminal or missing", extra={"assessment_id": assessment_id})
+            return current
         a.status = AssessmentStatus.running
         a.models_used = {r: self.llm.model_for(r) for r in ("structure", "expand", "judge", "critic")}
         self._audit(a, "pipeline", "started", f"attempt={a.attempts}")
@@ -379,9 +387,12 @@ class Pipeline:
             rounds += 1
             disputes = self.analyst.analyze_disputes(a.idea_spec, conflicts)
             self._audit(a, "reconcile", f"round_{rounds}", json.dumps([d.model_dump() for d in disputes.issues], ensure_ascii=False)[:500])
-            gap_queries = [q for d in disputes.issues if d.cause == "search_gap" for q in d.focused_queries][:3]
-            if gap_queries:
-                providers = self.providers_factory(list(a.request.analysis_scope))
+            gaps = [d for d in disputes.issues if d.cause == "search_gap" and d.focused_queries]
+            gap_queries = [q for d in gaps for q in d.focused_queries][:2]
+            # 충돌한 축과 관련된 출처만 다시 검색한다(비용·지연 제한, §15).
+            gap_types = {t for d in gaps for t in AXIS_SOURCES.get(d.axis, set())}
+            providers = [p for p in self.providers_factory(list(a.request.analysis_scope)) if p.source_type in gap_types]
+            if gap_queries and providers:
                 cands, cov = self._run_providers(providers, {p.name: gap_queries for p in providers})
                 existing = self.store.get_artifact(a.assessment_id, "candidates") or {"items": []}
                 existing["items"] += [_cand_to_dict(c) for c in cands]

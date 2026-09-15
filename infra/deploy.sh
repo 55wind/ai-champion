@@ -38,14 +38,19 @@ common_env() {
 }
 
 deploy_worker() {
-  build api "$ROOT/services/api"
+  [[ "${SKIP_BUILD:-}" == "1" ]] || build api "$ROOT/services/api"
   local parser_url; parser_url="$(url_of bp-parser)"
+  local secrets="BP_DATABASE_URL=database-url:latest"
+  # KIPRIS 키 버전이 등록된 경우에만 주입한다(없으면 국내 특허 검색은 skipped로 표시).
+  if [[ -n "$(gc secrets versions list kipris-api-key --filter=state=enabled --format='value(name)' 2>/dev/null)" ]]; then
+    secrets="${secrets},BP_KIPRIS_API_KEY=kipris-api-key:latest"
+  fi
   gc run deploy bp-worker --image "${AR}/api:${TAG}" --region "$REGION" \
     --service-account "$WORKER_SA" --no-allow-unauthenticated \
     --set-env-vars "$(common_env),BP_ROLE=worker,BP_PARSER_URL=${parser_url}" \
-    --set-secrets "BP_KIPRIS_API_KEY=kipris-api-key:latest,BP_DATABASE_URL=database-url:latest" \
+    --set-secrets "$secrets" \
     --add-cloudsql-instances "${PROJECT_ID}:${REGION}:${SQL_INSTANCE}" \
-    --memory 1Gi --cpu 1 --concurrency 4 --max-instances 5 --timeout 900 --quiet
+    --memory 1Gi --cpu 1 --concurrency 4 --max-instances 5 --timeout 3600 --no-cpu-throttling --quiet
 }
 
 deploy_api() {

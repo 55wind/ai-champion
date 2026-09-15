@@ -28,6 +28,9 @@ class ThreadQueue:
         def run() -> None:
             try:
                 self.runner(assessment_id)
+            except RuntimeError as e:
+                if type(e).__name__ != "LeaseHeld":
+                    raise
             except Exception:
                 log.exception("local job failed", extra={"assessment_id": assessment_id})
 

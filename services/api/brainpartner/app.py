@@ -189,7 +189,13 @@ def _mount_worker(app: FastAPI) -> None:
             return Response(status_code=204)
         import anyio
 
-        await anyio.to_thread.run_sync(svc.pipeline.run, assessment_id)
+        from .pipeline import LeaseHeld
+
+        try:
+            await anyio.to_thread.run_sync(svc.pipeline.run, assessment_id)
+        except LeaseHeld:
+            # 실행 중인 작업이 죽으면 임대 만료 후 재전달로 이어서 실행된다.
+            return Response(status_code=409)
         return Response(status_code=204)
 
 

@@ -61,7 +61,7 @@ def _is_retryable(e: Exception) -> bool:
     return code in (429, 500, 503, 504) or "RESOURCE_EXHAUSTED" in str(e)[:300]
 
 
-def with_retry(fn: Callable[[], T], attempts: int = 6, base: float = 2.0) -> T:
+def with_retry(fn: Callable[[], T], attempts: int = 5, base: float = 2.0) -> T:
     """429·일시 장애는 지수 백오프로 재시도한다. 끝까지 실패하면 RateLimited."""
     import random
     import time
@@ -74,7 +74,7 @@ def with_retry(fn: Callable[[], T], attempts: int = 6, base: float = 2.0) -> T:
                 raise
             if i == attempts - 1:
                 raise RateLimited(f"모델 호출 한도 초과: {str(e)[:120]}") from e
-            time.sleep(min(60.0, base * (2**i)) * (0.5 + random.random() / 2))
+            time.sleep(min(20.0, base * (2**i)) * (0.5 + random.random() / 2))
     raise AssertionError("unreachable")
 
 

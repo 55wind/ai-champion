@@ -85,6 +85,27 @@ def test_pipeline_is_idempotent_on_redelivery(tmp_path):
     assert again.status.value in ("completed", "withheld")
 
 
+def test_redelivery_while_running_is_not_acked(tmp_path):
+    from brainpartner.pipeline import LeaseHeld
+
+    _, store, _, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
+    a = Assessment(tenant_id="t1", request=AssessmentCreate.model_validate({"idea": IDEA, "analysis_scope": ["patent"]}))
+    store.create(a)
+    assert store.acquire_lease(a.assessment_id, 600) is not None  # 다른 Worker가 실행 중
+    with pytest.raises(LeaseHeld):
+        pipe.run(a.assessment_id)
+
+
+def test_normalize_date():
+    from brainpartner.net import normalize_date
+
+    assert normalize_date("2024-07-29T10:00:00+09:00") == "2024-07-29"
+    assert normalize_date("20230801") == "2023-08-01"
+    assert normalize_date("2021.3") == "2021-03"
+    assert normalize_date("Apr 10th 2") is None
+    assert normalize_date("Mon, 13 Mar 2024 10:00:00 GMT") == "2024-03-13"
+
+
 def test_rubric_without_weights_produces_no_scores(tmp_path):
     _, store, storage, pipe = make_pipeline(tmp_path, [StaticProvider("kipris", "patent", [patent()])])
     up = storage.sign_upload("t1", "contest", "c.md", "md")
