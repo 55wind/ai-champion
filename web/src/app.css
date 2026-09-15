@@ -1,0 +1,150 @@
+/* Seed 토큰 위에 얹는 최소 레이아웃 스타일. 색·간격·반경은 모두 Seed CSS 변수만 사용한다. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--seed-font-family);
+  background: var(--seed-color-bg-layer-basement);
+  color: var(--seed-color-fg-neutral);
+  -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+a {
+  color: inherit;
+}
+
+.bp-link {
+  color: var(--seed-color-fg-brand);
+  text-decoration: none;
+}
+.bp-link:hover {
+  text-decoration: underline;
+}
+
+.bp-card-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--seed-radius-r4);
+  transition: background-color var(--seed-duration-d2, 150ms);
+}
+.bp-card-link:hover > * {
+  background: var(--seed-color-bg-layer-default-pressed);
+}
+.bp-card-link:focus-visible {
+  outline: 2px solid var(--seed-color-stroke-focus-ring);
+  outline-offset: 2px;
+}
+
+.bp-header {
+  position: sticky;
+  top: 0;
+  z-index: 1; /* Seed Dialog(z-index 2) 아래 */
+  padding-top: var(--seed-safe-area-top);
+  background: var(--seed-color-bg-layer-default);
+  border-bottom: 1px solid var(--seed-color-stroke-neutral-muted);
+}
+
+.bp-list {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--seed-dimension-x1);
+}
+.bp-list li::marker {
+  color: var(--seed-color-fg-neutral-subtle);
+}
+
+.bp-quote {
+  border-left: 3px solid var(--seed-color-stroke-neutral-weak);
+}
+
+/* 가로 스크롤이 필요한 표 (좁은 화면) */
+.bp-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.bp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--seed-font-size-t3);
+  color: var(--seed-color-fg-neutral);
+}
+.bp-table th,
+.bp-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--seed-dimension-x2_5) var(--seed-dimension-x3);
+  border-bottom: 1px solid var(--seed-color-stroke-neutral-muted);
+}
+.bp-table th {
+  font-weight: var(--seed-font-weight-medium);
+  color: var(--seed-color-fg-neutral-muted);
+  background: var(--seed-color-bg-neutral-weak);
+  white-space: nowrap;
+}
+.bp-table tr.bp-changed td {
+  background: var(--seed-color-bg-warning-weak);
+}
+
+/* ChipTabs.List 는 자체 가로 스크롤과 좌우 x4 패딩을 가지므로 바깥 여백만큼 bleed */
+.bp-chip-scroll {
+  margin-inline: calc(-1 * var(--seed-dimension-x4));
+}
+
+.bp-stage-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--seed-radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: var(--seed-font-size-t2);
+  font-weight: var(--seed-font-weight-bold);
+}
+.bp-stage-dot[data-status="done"] {
+  background: var(--seed-color-bg-brand-solid);
+  color: var(--seed-color-palette-static-white);
+}
+.bp-stage-dot[data-status="pending"],
+.bp-stage-dot[data-status="skipped"] {
+  background: var(--seed-color-bg-neutral-weak);
+  color: var(--seed-color-fg-neutral-subtle);
+}
+.bp-stage-dot[data-status="failed"] {
+  background: var(--seed-color-bg-critical-solid);
+  color: var(--seed-color-palette-static-white);
+}
+.bp-stage-dot svg {
+  width: 14px;
+  height: 14px;
+}
+
+.bp-sr-anchor {
+  scroll-margin-top: 72px;
+}
+
+/* 좁은 화면에서 줄바꿈으로 뭉개지지 않고 가로 스크롤되는 넓은 표 */
+.bp-table--wide {
+  min-width: 680px;
+}
+.bp-table--wide td,
+.bp-table--wide th {
+  overflow-wrap: normal;
+}

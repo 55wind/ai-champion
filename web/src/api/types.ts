@@ -1,0 +1,232 @@
+// services/api/brainpartner/models.py 와 1:1로 대응하는 타입.
+// datetime 은 ISO 8601 문자열, Enum/Literal 은 문자열 유니온으로 표현한다.
+
+export type SourceType = "patent" | "paper" | "market" | "contest";
+export type AnalysisScope = "patent" | "paper" | "market" | "contest_archive";
+export type JudgmentLabel =
+  | "confirmed"
+  | "possible"
+  | "insufficient_evidence"
+  | "conflicting"
+  | "search_incomplete";
+export type VerificationStatus = "verified" | "failed" | "unavailable";
+
+export type AssessmentStatus = "queued" | "running" | "completed" | "withheld" | "failed";
+
+export type IsoDateTime = string;
+
+// ---------- 입력 ----------
+
+export interface IdeaInput {
+  title: string; // 1..200
+  description: string; // 20..20000
+  optional_file?: string | null; // object_uri
+  reference_date?: IsoDateTime | null;
+  team_context?: string | null; // <= 4000
+}
+
+export interface ContestInput {
+  url?: string | null;
+  file?: string | null;
+}
+
+export interface AssessmentCreate {
+  idea: IdeaInput;
+  contest?: ContestInput;
+  analysis_scope?: AnalysisScope[]; // min 1
+  parent_assessment_id?: string | null;
+}
+
+// ---------- 구조화 ----------
+
+export interface IdeaSpec {
+  problem: string;
+  mechanism: string;
+  technology: string[];
+  users: string[];
+  claims: string[];
+  missing_or_ambiguous: string[];
+}
+
+export interface RubricCriterion {
+  name: string;
+  weight: number | null;
+  quoted_text: string;
+}
+
+export interface RubricSpec {
+  source_id: string;
+  contest_title: string;
+  has_official_weights: boolean;
+  criteria: RubricCriterion[];
+  submission_requirements: string[];
+  eligibility: string[];
+}
+
+export interface QueryPlan {
+  ko_terms: string[];
+  en_terms: string[];
+  broader_terms: string[];
+  ipc_cpc_candidates: string[];
+  queries: Record<string, string[]>;
+}
+
+// ---------- 근거·판단 ----------
+
+export interface Evidence {
+  evidence_id: string;
+  source_type: SourceType;
+  source_name: string;
+  source_identifier: string;
+  title: string;
+  url: string;
+  published_at: string | null;
+  snippet: string;
+  supporting_span: string;
+  retrieved_at: IsoDateTime;
+  access_status: "ok" | "unreachable" | "not_checked";
+  relevance: number | null;
+  overlapping_axes: string[];
+  differing_axes: string[];
+  verification_status: VerificationStatus;
+  verification_failures: string[];
+}
+
+export interface Judgment {
+  axis: string;
+  label: JudgmentLabel;
+  score: number | null;
+  evidence_ids: string[];
+  counterevidence_ids: string[];
+  rationale: string;
+  evaluator_labels: Record<string, string>;
+}
+
+export interface CriterionEvaluation {
+  criterion: string;
+  weight: number | null;
+  score: number | null;
+  label: JudgmentLabel;
+  deductions: string[];
+  missing_evidence: string[];
+  quoted_text: string;
+  evaluator_scores: Record<string, number | null>;
+}
+
+export interface ImprovementItem {
+  priority: number;
+  target: string;
+  gap: string;
+  verification: string;
+}
+
+export interface SourceCoverage {
+  source_name: string;
+  source_type: SourceType;
+  status: "ok" | "failed" | "skipped" | "rate_limited";
+  queries: string[];
+  result_count: number;
+  searched_at: IsoDateTime;
+  error: string | null;
+}
+
+export interface DisagreementMetrics {
+  label_conflicts: number;
+  score_range: number | null;
+  median_absolute_deviation: number | null;
+  evidence_overlap: number | null;
+  rounds: number;
+}
+
+export interface AuditEntry {
+  at: IsoDateTime;
+  stage: string;
+  event: string;
+  detail: string;
+}
+
+export type StageKey =
+  | "validate"
+  | "structure"
+  | "expand"
+  | "search"
+  | "rerank"
+  | "verify"
+  | "evaluate"
+  | "reconcile"
+  | "report";
+
+export interface StageProgress {
+  key: StageKey | (string & {});
+  label: string;
+  status: "pending" | "running" | "done" | "failed" | "skipped";
+  started_at: IsoDateTime | null;
+  finished_at: IsoDateTime | null;
+}
+
+export interface Assessment {
+  assessment_id: string;
+  tenant_id: string;
+  idea_group_id: string;
+  version: number;
+  parent_assessment_id: string | null;
+  status: AssessmentStatus;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+  request: AssessmentCreate;
+  stages: StageProgress[];
+  idea_spec: IdeaSpec | null;
+  rubric_spec: RubricSpec | null;
+  query_plan: QueryPlan | null;
+  coverage: SourceCoverage[];
+  evidence: Evidence[];
+  judgments: Judgment[];
+  rubric_evaluation: CriterionEvaluation[];
+  improvements: ImprovementItem[];
+  disagreement: DisagreementMetrics;
+  uncertainty_notes: string[];
+  audit: AuditEntry[];
+  error: string | null;
+  models_used: Record<string, string>;
+}
+
+export interface AssessmentSummary {
+  assessment_id: string;
+  idea_group_id: string;
+  version: number;
+  title: string;
+  status: AssessmentStatus;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+}
+
+// ---------- API 봉투 ----------
+
+export interface HealthResponse {
+  status: "ok";
+  mode: string;
+}
+
+export type UploadPurpose = "idea" | "contest";
+
+export interface UploadSignRequest {
+  filename: string;
+  content_type: string;
+  size: number;
+  purpose: UploadPurpose;
+}
+
+export interface UploadSignResponse {
+  upload_url: string;
+  method: "PUT";
+  headers: Record<string, string>;
+  object_uri: string;
+}
+
+export interface ListResponse<T> {
+  items: T[];
+}
+
+export interface ApiErrorBody {
+  detail: string | Record<string, unknown> | unknown[];
+}

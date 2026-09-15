@@ -1,0 +1,202 @@
+import { Box, HStack, Text, VStack } from "@seed-design/react";
+import type { CriterionEvaluation, RubricSpec } from "../../api/types";
+import { formatNumber } from "../../lib/format";
+import { BulletList, Card, EmptyState, JudgmentBadge, Quote, SectionHeader, Tag } from "../common";
+import { Callout } from "../seed/callout";
+import { IconExclamationmarkCircleFill, IconInfoCircleFill } from "../seed/icons";
+
+function ScoreBar({ score, weight }: { score: number; weight: number }) {
+  const pct = Math.max(0, Math.min(100, (score / weight) * 100));
+  return (
+    <Box
+      height="6px"
+      width="full"
+      bg="bg.neutralWeak"
+      borderRadius="full"
+      overflowX="hidden"
+      role="img"
+      aria-label={`${score} / ${weight}점`}
+    >
+      <Box height="full" bg="bg.brandSolid" borderRadius="full" style={{ width: `${pct}%` }} />
+    </Box>
+  );
+}
+
+function CriterionCard({ c, weighted }: { c: CriterionEvaluation; weighted: boolean }) {
+  const hasWeight = weighted && c.weight !== null;
+  const evaluatorEntries = Object.entries(c.evaluator_scores);
+  return (
+    <Card>
+      <VStack gap="x3">
+        <HStack justify="space-between" align="flex-start" gap="x3" wrap>
+          <VStack gap="x1" minWidth="0" flexGrow={1}>
+            <Text as="h3" textStyle="t5Bold" color="fg.neutral">
+              {c.criterion}
+            </Text>
+            {hasWeight && (
+              <Text textStyle="t3Regular" color="fg.neutralSubtle">
+                공식 배점 {formatNumber(c.weight)}점
+              </Text>
+            )}
+          </VStack>
+          <HStack gap="x2" align="center">
+            {hasWeight && (
+              <Text textStyle="t6Bold" color={c.score === null ? "fg.neutralSubtle" : "fg.neutral"}>
+                {c.score === null ? "채점 보류" : `${formatNumber(c.score)} / ${formatNumber(c.weight)}`}
+              </Text>
+            )}
+            <JudgmentBadge label={c.label} />
+          </HStack>
+        </HStack>
+        {hasWeight && c.score !== null && c.weight ? <ScoreBar score={c.score} weight={c.weight} /> : null}
+
+        {c.quoted_text && (
+          <VStack gap="x1">
+            <Text textStyle="t2Medium" color="fg.neutralSubtle">
+              요강 원문
+            </Text>
+            <Quote>“{c.quoted_text}”</Quote>
+          </VStack>
+        )}
+
+        {c.deductions.length > 0 && (
+          <VStack gap="x1">
+            <Text textStyle="t3Bold" color="fg.critical">
+              감점 근거
+            </Text>
+            <BulletList items={c.deductions} />
+          </VStack>
+        )}
+        {c.missing_evidence.length > 0 && (
+          <VStack gap="x1">
+            <Text textStyle="t3Bold" color="fg.warning">
+              부족한 증거
+            </Text>
+            <BulletList items={c.missing_evidence} />
+          </VStack>
+        )}
+
+        {hasWeight && evaluatorEntries.length > 0 && (
+          <HStack gap="x2" align="center" wrap>
+            <Text textStyle="t2Medium" color="fg.neutralSubtle">
+              평가자별 점수
+            </Text>
+            {evaluatorEntries.map(([k, v]) => (
+              <Tag key={k}>
+                {k}: {v === null ? "-" : formatNumber(v)}
+              </Tag>
+            ))}
+          </HStack>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+export function RubricSection({
+  rubricSpec,
+  evaluation,
+}: {
+  rubricSpec: RubricSpec | null;
+  evaluation: CriterionEvaluation[];
+}) {
+  if (!rubricSpec && evaluation.length === 0) {
+    return (
+      <VStack gap="x4">
+        <SectionHeader title="공모전 모의 평가" />
+        <Card>
+          <EmptyState
+            title="공모전 정보가 입력되지 않았어요"
+            description="공모전 공고 URL이나 요강 파일을 넣고 다시 검증하면 공식 심사 기준으로 모의 평가해요."
+          />
+        </Card>
+      </VStack>
+    );
+  }
+
+  const weighted = !!rubricSpec?.has_official_weights;
+  const scored = evaluation.filter((c) => c.weight !== null && c.score !== null);
+  const allScored = weighted && evaluation.length > 0 && scored.length === evaluation.length;
+  const total = scored.reduce((s, c) => s + (c.score ?? 0), 0);
+  const totalWeight = evaluation.reduce((s, c) => s + (c.weight ?? 0), 0);
+
+  return (
+    <VStack gap="x4">
+      <SectionHeader
+        title="공모전 모의 평가"
+        description={rubricSpec?.contest_title || "공모전 공식 심사 기준에 따른 항목별 평가"}
+      />
+
+      {weighted ? (
+        <Callout
+          tone="informative"
+          prefixIcon={<IconInfoCircleFill />}
+          title="공식 배점 기준"
+          description="요강에 명시된 심사항목과 배점만 사용했어요. 실제 심사 결과를 보장하지 않으며, 수상 가능성은 예측하지 않아요."
+        />
+      ) : (
+        <Callout
+          tone="warning"
+          prefixIcon={<IconExclamationmarkCircleFill />}
+          title="비가중 체크리스트"
+          description="요강에서 공식 배점을 찾지 못했어요. 유사 공모전의 배점을 추정하지 않고, 항목별 충족 여부만 보여드려요."
+        />
+      )}
+
+      {allScored && (
+        <Card>
+          <VStack gap="x2">
+            <HStack justify="space-between" align="center">
+              <Text textStyle="t4Medium" color="fg.neutralMuted">
+                공식 배점 기준 모의 합계
+              </Text>
+              <Text textStyle="t7Bold" color="fg.neutral">
+                {formatNumber(total)} / {formatNumber(totalWeight)}점
+              </Text>
+            </HStack>
+            <ScoreBar score={total} weight={totalWeight || 1} />
+            <Text textStyle="t2Regular" color="fg.neutralSubtle">
+              항목별 모의 점수의 단순 합이며, 아이디어의 유일성이나 수상 확률을 뜻하지 않아요.
+            </Text>
+          </VStack>
+        </Card>
+      )}
+      {weighted && !allScored && evaluation.length > 0 && (
+        <Text as="p" textStyle="t3Regular" color="fg.neutralSubtle">
+          근거 부족으로 채점을 보류한 항목이 {evaluation.length - scored.length}개 있어 합계를 표시하지 않아요.
+        </Text>
+      )}
+
+      {evaluation.length === 0 ? (
+        <Card>
+          <EmptyState title="평가 결과가 없어요" description="요강에서 심사항목을 추출하지 못했습니다." />
+        </Card>
+      ) : (
+        evaluation.map((c, i) => <CriterionCard key={`${c.criterion}-${i}`} c={c} weighted={weighted} />)
+      )}
+
+      {rubricSpec && (rubricSpec.submission_requirements.length > 0 || rubricSpec.eligibility.length > 0) && (
+        <Card>
+          <VStack gap="x4">
+            {rubricSpec.submission_requirements.length > 0 && (
+              <VStack gap="x1_5">
+                <Text textStyle="t4Bold" color="fg.neutral">
+                  제출 요건
+                </Text>
+                <BulletList items={rubricSpec.submission_requirements} />
+              </VStack>
+            )}
+            {rubricSpec.eligibility.length > 0 && (
+              <VStack gap="x1_5">
+                <Text textStyle="t4Bold" color="fg.neutral">
+                  참가 자격
+                </Text>
+                <BulletList items={rubricSpec.eligibility} />
+              </VStack>
+            )}
+          </VStack>
+        </Card>
+      )}
+    </VStack>
+  );
+}
