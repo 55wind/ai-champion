@@ -58,6 +58,12 @@ gc iam service-accounts add-iam-policy-binding "$PUSH_SA" \
   --member "serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com" \
   --role roles/iam.serviceAccountTokenCreator >/dev/null
 
+# 조직 정책으로 기본 서비스 계정 자동 권한이 꺼진 프로젝트에서도 Cloud Build가 동작하도록 권한을 준다.
+BUILD_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+for role in roles/cloudbuild.builds.builder roles/logging.logWriter roles/artifactregistry.writer roles/storage.objectViewer; do
+  bind "$BUILD_SA" "$role"
+done
+
 # ---- Firestore ----
 exists gc firestore databases describe --database="(default)" \
   || gc firestore databases create --location="$REGION" --type=firestore-native

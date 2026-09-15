@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     database_url: str = ""  # Cloud SQL for PostgreSQL + pgvector (선택)
 
     # 모델 설정값
-    # 2026-09-15 brainpartner-dev-2609 / location=global 에서 호출 확인한 GA 모델.
+    # 2026-09-15 project-997c0b43-cf4f-49ad-932 / location=global 에서 호출 확인한 GA 모델.
     # 배포 시점에 목록을 다시 확인하고 환경 변수로 교체한다.
     # gemini-3.8-flash는 dev 프로젝트에서 429·지연이 잦아 기본값에서 제외했다.
     model_structure: str = "gemini-3.5-flash"

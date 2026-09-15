@@ -1,5 +1,5 @@
 // Firebase Hosting REST API로 web/dist를 배포한다 (대화형 firebase login 없이 gcloud 자격 증명 사용).
-// 사용: PROJECT_ID=brainpartner-dev-2609 node infra/hosting-deploy.mjs
+// 사용: PROJECT_ID=project-997c0b43-cf4f-49ad-932 node infra/hosting-deploy.mjs
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";

@@ -34,7 +34,7 @@ py -3.11 -m venv .venv && .venv/Scripts/pip install -e ".[dev]"
 .venv/Scripts/uvicorn brainpartner.app:app --port 8080   # BP_ROLE 기본값 all
 
 # 실제 Gemini + 실제 검색으로 1건 실행 (gcloud auth application-default login 필요)
-BP_LLM_PROVIDER=gemini BP_GCP_PROJECT=brainpartner-dev-2609 .venv/Scripts/python scripts/e2e_local.py
+BP_LLM_PROVIDER=gemini BP_GCP_PROJECT=project-997c0b43-cf4f-49ad-932 .venv/Scripts/python scripts/e2e_local.py
 
 # 한글 문서 파서
 cd services/parser && npm ci && npm test && PORT=8091 npm start   # BP_PARSER_URL=http://127.0.0.1:8091
@@ -45,18 +45,18 @@ cd web && npm install && npm run dev
 
 주요 환경 변수(`BP_` 접두사, `brainpartner/config.py`): `RUNTIME`(local|gcp), `AUTH_MODE`(dev|firebase), `LLM_PROVIDER`(fake|gemini), `MODEL_*`(모델 ID는 설정값으로 관리), `KIPRIS_API_KEY`(Secret Manager), `PARSER_URL`, `DOCUMENTAI_PROCESSOR`, `RANKING_CONFIG`.
 
-## GCP 배포 (dev: `brainpartner-dev-2609`, asia-northeast3)
+## GCP 배포 (dev: `project-997c0b43-cf4f-49ad-932`, asia-northeast3)
 
 ```bash
-PROJECT_ID=brainpartner-dev-2609 bash infra/setup.sh        # 최초 1회: API·IAM·Firestore·버킷·Pub/Sub
-PROJECT_ID=brainpartner-dev-2609 bash infra/cloudsql.sh     # 최초 1회: Cloud SQL DB·사용자·database-url 시크릿
-PROJECT_ID=brainpartner-dev-2609 bash infra/deploy.sh all   # parser → worker → api → pubsub → web
+PROJECT_ID=project-997c0b43-cf4f-49ad-932 bash infra/setup.sh        # 최초 1회: API·IAM·Firestore·버킷·Pub/Sub
+PROJECT_ID=project-997c0b43-cf4f-49ad-932 bash infra/cloudsql.sh     # 최초 1회: Cloud SQL DB·사용자·database-url 시크릿
+PROJECT_ID=project-997c0b43-cf4f-49ad-932 bash infra/deploy.sh all   # parser → worker → api → pubsub → web
 ```
 
 | 구성요소 | 주소 |
 |---|---|
-| 웹 | https://brainpartner-dev-2609.web.app |
-| API | https://bp-api-1065111204344.asia-northeast3.run.app |
+| 웹 | https://project-997c0b43-cf4f-49ad-932.web.app |
+| API | https://bp-api-593719494218.asia-northeast3.run.app |
 | Worker / Parser | Cloud Run `bp-worker`, `bp-parser` (IAM 인증 전용) |
 | DB | Cloud SQL `bp-pg-dev` (PostgreSQL 16 + pgvector), Firestore `(default)` |
 

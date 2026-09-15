@@ -25,6 +25,10 @@ c = httpx.Client(timeout=60)
 assert c.get(f"{api}/v1/assessments").status_code == 401, "unauthenticated must be rejected"
 
 contest = {}
+if sys.argv[3:] and sys.argv[3].startswith("http"):
+    # 공모전 사이트 URL: 서버가 사이트를 분석해 요강을 찾는다.
+    contest = {"url": sys.argv[3]}
+    contest_path = None
 if contest_path:
     data = contest_path.read_bytes()
     s = c.post(f"{api}/v1/uploads:sign", headers=H,
@@ -72,8 +76,16 @@ for e in ev:
     print("  ev", e["source_type"], e["verification_status"], e["relevance"], e["title"][:50], e["url"][:80], e["verification_failures"])
 for j in cur["judgments"]:
     print("J", j["axis"], j["label"], j["evaluator_labels"])
+spec = cur.get("rubric_spec") or {}
+print("rubric", spec.get("contest_title"), "weights", spec.get("has_official_weights"), "quotes_verified", spec.get("quotes_verified_against_original"))
+for s in spec.get("sources", []):
+    print("  source", s["kind"], s["status"], s["title"][:40], s["url"][:90], s["note"][:80])
+panel = {j["judge_id"]: j for j in cur.get("judge_panel", [])}
 for rr in cur["rubric_evaluation"]:
     print("R", rr["criterion"], rr["weight"], rr["score"], rr["label"])
+    for rv in rr.get("reviews", []):
+        j = panel.get(rv["judge_id"], {})
+        print("   ", rv["seat"], j.get("name", "")[:40], "|", j.get("expertise", "")[:40], "|", rv["score"], rv["label"], "|", rv["rationale"][:80])
 print("disagreement", cur["disagreement"])
 for i in cur["improvements"]:
     print("I", i["priority"], i["target"], "|", i["gap"][:90])

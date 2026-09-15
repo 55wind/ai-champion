@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 브레인파트너 서비스 배포: Parser → Worker → API → Pub/Sub push → Web(Firebase Hosting)
-# 사용: PROJECT_ID=brainpartner-dev-2609 ./infra/deploy.sh [parser|worker|api|pubsub|web|all]
+# 사용: PROJECT_ID=project-997c0b43-cf4f-49ad-932 ./infra/deploy.sh [parser|worker|api|pubsub|web|all]
 set -euo pipefail
 
 : "${PROJECT_ID:?PROJECT_ID required}"
