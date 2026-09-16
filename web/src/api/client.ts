@@ -37,19 +37,28 @@ function detailToMessage(detail: unknown, status: number): string {
   return `요청에 실패했습니다. (HTTP ${status})`;
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+async function send(path: string, init: RequestInit): Promise<Response> {
   const auth = await getAuthHeaders();
   const headers = new Headers(init.headers);
   for (const [k, v] of Object.entries(auth)) headers.set(k, v);
   if (init.body && typeof init.body === "string" && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-
-  let res: Response;
   try {
-    res = await fetch(`${env.apiBaseUrl}${path}`, { ...init, headers });
+    return await fetch(`${env.apiBaseUrl}${path}`, { ...init, headers });
   } catch {
     throw new ApiError(0, "서버에 연결할 수 없습니다. 네트워크 상태나 API 주소를 확인해 주세요.");
+  }
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  let res = await send(path, init);
+
+  // 이메일 인증을 막 마친 경우, 브라우저가 들고 있는 토큰에는 아직 인증 사실이 없다.
+  // 토큰을 새로 받아 한 번만 다시 시도한다(사용자가 따로 누를 필요 없이 넘어가도록).
+  if (res.status === 403) {
+    const { refreshIdToken } = await import("../auth/firebase");
+    if (await refreshIdToken()) res = await send(path, init);
   }
 
   if (!res.ok) {

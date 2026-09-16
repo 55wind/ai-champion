@@ -22,8 +22,13 @@ export function EmailVerificationBanner() {
         const ok = await refreshUser();
         setMessage(ok ? "인증이 확인됐어요." : "아직 인증이 확인되지 않았어요. 메일의 링크를 누른 뒤 다시 확인해 주세요.");
       }
-    } catch {
-      setMessage("요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? "";
+      setMessage(
+        code === "auth/too-many-requests"
+          ? "인증 메일을 너무 자주 보냈어요. 잠시 후 다시 시도해 주세요. 이미 받은 메일의 링크도 그대로 쓸 수 있어요."
+          : "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      );
     } finally {
       setPending(null);
     }
@@ -39,7 +44,7 @@ export function EmailVerificationBanner() {
             </Text>
             <Text as="p" textStyle="t3Regular" color="fg.neutralMuted">
               미공개 아이디어를 보호하기 위해 인증을 마친 계정만 파일 업로드와 새 검증을 할 수 있어요. 받은편지함의 인증
-              메일에서 링크를 눌러 주세요.
+              메일에서 링크를 누르면 이 화면으로 돌아와 자동으로 확인돼요.
             </Text>
           </VStack>
           <HStack gap="x2" wrap>

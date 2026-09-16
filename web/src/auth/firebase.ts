@@ -42,7 +42,7 @@ export async function signInWithEmailPassword(
   );
   if (createAccount) {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await sendEmailVerification(cred.user);
+    await sendEmailVerification(cred.user, verificationSettings());
   } else {
     await signInWithEmailAndPassword(auth, email, password);
   }
@@ -54,10 +54,15 @@ export async function sendResetEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email);
 }
 
+/** 인증을 마치면 앱으로 돌아오게 한다. 돌아온 화면에서 토큰을 새로 받아 인증 상태를 반영한다. */
+function verificationSettings() {
+  return { url: `${window.location.origin}/?verified=1`, handleCodeInApp: false };
+}
+
 export async function resendVerificationEmail(): Promise<void> {
   const auth = await getFirebaseAuth();
   const { sendEmailVerification } = await import("firebase/auth");
-  if (auth.currentUser) await sendEmailVerification(auth.currentUser);
+  if (auth.currentUser) await sendEmailVerification(auth.currentUser, verificationSettings());
 }
 
 export async function reloadCurrentUser(): Promise<User | null> {
@@ -85,4 +90,15 @@ export async function getFirebaseIdToken(): Promise<string | null> {
   const auth = await getFirebaseAuth();
   const user = auth.currentUser;
   return user ? user.getIdToken() : null;
+}
+
+/** 토큰을 새로 받는다. 갱신했으면 true. (이메일 인증 직후 403 복구용) */
+export async function refreshIdToken(): Promise<boolean> {
+  if (!env.firebase.apiKey) return false;
+  try {
+    const user = await reloadCurrentUser();
+    return !!user;
+  } catch {
+    return false;
+  }
 }

@@ -45,6 +45,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // 인증 메일을 누르고 앱으로 돌아오면(다른 탭/창 포함) 자동으로 토큰을 새로 받아 배너가 사라지게 한다.
+  useEffect(() => {
+    if (isDev || !user || user.emailVerified) return;
+    let done = false;
+    const refresh = () => {
+      if (done || document.visibilityState === "hidden") return;
+      void reloadCurrentUser()
+        .then((fbUser) => {
+          const next = toAuthUser(fbUser);
+          if (next?.emailVerified) {
+            done = true;
+            setUser(next);
+          }
+        })
+        .catch(() => undefined);
+    };
+    if (new URLSearchParams(window.location.search).get("verified") === "1") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("verified");
+      window.history.replaceState(null, "", url.toString());
+      refresh();
+    }
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [user]);
+
   const value = useMemo<AuthState>(
     () => ({
       mode: isDev ? "dev" : "firebase",
