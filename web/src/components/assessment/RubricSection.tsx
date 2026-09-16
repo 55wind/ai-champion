@@ -53,12 +53,14 @@ function JudgeReviewItem({
           <HStack gap="x2_5" align="flex-start" minWidth="0">
             <SeatMark seat={review.seat} />
             <VStack gap="x0_5" minWidth="0">
+              {/* 가상 경력을 붙이지 않는다. 좌석 + 분야명까지만 보여준다. */}
               <Text textStyle="t4Bold" color="fg.neutral">
-                {judge?.name ?? `심사위원 ${review.seat}`}
+                {`심사위원 ${review.seat}`}
+                {judge?.expertise ? ` · ${judge.expertise}` : ""}
               </Text>
-              {judge && (
+              {judge?.perspective && (
                 <Text textStyle="t2Regular" color="fg.neutralMuted">
-                  {judge.expertise} · {judge.perspective}
+                  {judge.perspective}
                 </Text>
               )}
             </VStack>
@@ -297,7 +299,8 @@ export function RubricSection({
         <Text as="p" textStyle="t3Regular" color="fg.neutralMuted">
           요강의 심사항목마다 원문 문구에 맞춰 관점이 다른 심사위원을 구성했어요. 배점 비중이 상대적으로 큰 항목은 3명, 나머지는
           2명이 서로의 결과를 보지 않고 자기 항목만 심사해요. 심사위원 간 점수 차가 총 배점의 5% 이상이면 배점이 큰 항목부터
-          다시 심사하고, 그래도 남는 차이는 &lsquo;평가 상충&rsquo;으로 표시해요.
+          다시 심사하고, 그래도 남는 차이는 &lsquo;평가 상충&rsquo;으로 표시해요. 심사위원은 AI가 맡는 평가 관점이라 경력이나 소속이
+          없어요. 어느 분야를 보는 자리인지까지만 표시해요.
         </Text>
       )}
 

@@ -6,12 +6,13 @@ web/src/api/types.ts 에 같은 구조로 유지한다.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 
 def utcnow() -> datetime:
@@ -167,17 +168,49 @@ class Judgment(Strict):
     evaluator_labels: dict[str, str] = {}  # 평가자별 라벨 (불일치 표시)
 
 
+# 가상의 경력·직함·소속·학위를 심사위원에 붙이지 않는다. 표시하는 것은 '어느 분야를 보는 심사인가'까지다.
+_CREDENTIAL_RE = re.compile(
+    r"\d+\s*년\s*(?:이상\s*)?(?:경력|경험|근무|재직|종사)\S*"
+    r"|(?:전|前|현|現)\s*\S{1,12}(?:대학교|대학|연구원|연구소|협회|재단|공사|공단|센터|본부|학회)"
+    r"|\S{1,12}(?:대학교|대학|연구원|연구소|협회|재단|공사|공단|학회)\s*(?:출신|소속|재직|근무)?"
+    r"|박사|석사|학사|교수|강사|변호사|변리사|회계사|감정평가사|기술사|기사 자격"
+    r"|심사위원장|위원장|책임연구원|선임연구원|수석연구원|연구위원|자문위원"
+    r"|대표이사|대표|사장|부사장|상무|이사|본부장|부장|팀장|실장|국장"
+    r"|CTO|CEO|COO|CFO|CIO"
+    r"|㈜|\(주\)|주식회사"
+)
+
+
+def strip_credentials(text: str, limit: int = 40) -> str:
+    """경력·직함·소속·학위 표현을 지운다. 분야명은 limit=40, 관점 문장은 limit을 늘려 쓴다."""
+    s = _CREDENTIAL_RE.sub(" ", text or "")
+    s = re.sub(r"[()\[\]<>]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" ·,./-—|")
+    return s[:limit] if len(s) >= 2 else ""
+
+
 class JudgeProfile(Strict):
-    """심사항목별로 요강 원문에 근거해 생성한 가상 심사위원."""
+    """심사항목별로 요강 원문에 근거해 만든 평가 관점.
+
+    실존 인물도, 경력을 가진 인물 설정도 아니다. 사용자에게는 좌석(A·B·C)과 분야명까지만 보인다.
+    과거에 저장된 기록에 가상 경력이 들어 있어도 아래 검증기가 읽는 시점에 지운다.
+    """
 
     judge_id: str
     criterion: str
     seat: Seat
-    name: str
-    expertise: str
-    perspective: str
+    name: str = ""          # 표시 라벨. 항상 '심사위원 {seat}'로 맞춘다.
+    expertise: str = ""     # 분야명만. 경력·직함·소속을 넣지 않는다.
+    perspective: str = ""
     focus_points: list[str] = []
     model: str = ""
+
+    @model_validator(mode="after")
+    def _plain_identity(self) -> JudgeProfile:
+        self.name = f"심사위원 {self.seat}"
+        self.expertise = strip_credentials(self.expertise) or self.criterion
+        self.perspective = strip_credentials(self.perspective, 300)
+        return self
 
 
 class JudgeReview(Strict):

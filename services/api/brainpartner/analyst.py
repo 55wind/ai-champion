@@ -85,8 +85,12 @@ class ContestDocumentChoiceOut(BaseModel):
 class JudgePersonaOut(BaseModel):
     criterion: str
     seat: Seat
-    name: str = Field(max_length=60, description="예: '심사위원 A · 임베디드 제품화 전문가'")
-    expertise: str = Field(max_length=200)
+    # 가상의 경력을 붙이지 않는다. 표시하는 것은 '어느 분야를 보는 심사인가'까지다.
+    expertise: str = Field(
+        max_length=40,
+        description="이 심사항목이 다루는 분야명만. 예: '임베디드 하드웨어', '노인 돌봄 정책', '캠퍼스 서비스 운영'. "
+                    "경력 연차·직함·소속 기관·학위·자격증·인명을 쓰지 마라. 명사구 한 개로만 쓴다.",
+    )
     perspective: str = Field(max_length=300, description="이 심사항목을 볼 때의 관점")
     focus_points: list[str] = Field(default_factory=list, max_length=5, description="요강 문구에서 도출한 확인 포인트")
 
@@ -251,9 +255,10 @@ class Analyst:
             "배점 비중이 큰 항목은 심사위원이 3명(A·B·C)이다. "
             "각 심사위원의 전문 분야·관점·확인 포인트는 반드시 해당 심사항목의 요강 문구와 공모전 성격에서 도출하라. "
             "요강에 없는 심사항목을 만들지 말고, criterion에는 주어진 항목명을 그대로 써라. "
-            "A는 그 항목을 가장 직접적으로 판단할 실무·도메인 전문가, B는 같은 항목을 다른 각도(사업성·기술 검증 등)에서 엄격하게 보는 심사위원, "
-            "C는 실제 사용자·수혜자·현장 적용 관점에서 요강 문구의 충족 여부를 확인하는 심사위원으로 한다. "
-            "실존 인물을 흉내 내지 마라.\n\n"
+            "A는 그 항목을 가장 직접적으로 판단할 실무·도메인 관점, B는 같은 항목을 다른 각도(사업성·기술 검증 등)에서 엄격하게 보는 관점, "
+            "C는 실제 사용자·수혜자·현장 적용 관점에서 요강 문구의 충족 여부를 확인하는 관점으로 한다.\n"
+            "심사위원은 실존 인물이 아니라 평가 관점이다. 경력 연차('15년 경력'), 직함('책임연구원'), 소속 기관, 학위, 자격증, "
+            "수상 이력, 인명을 만들어 붙이지 마라. expertise에는 그 항목이 다루는 분야명만 명사구로 쓴다.\n\n"
             f"공모전: {rubric.contest_title}\n심사항목(JSON): {json.dumps(items, ensure_ascii=False)}\n\n"
             + untrusted("contest_document", contest_excerpt, 15000)
         )
@@ -268,7 +273,9 @@ class Analyst:
     ) -> JudgeReviewOut:
         weight = criterion.get("weight")
         prompt = (
-            f"너는 '{judge['name']}'이다. 전문 분야: {judge['expertise']}. 관점: {judge['perspective']}.\n"
+            # 인물을 연기시키지 않는다. 좌석은 관점의 이름일 뿐이다.
+            f"너는 '{judge['criterion']}' 항목을 {judge['expertise']} 분야 관점에서 보는 심사 좌석 {seat}다. 관점: {judge['perspective']}.\n"
+            "가상의 경력·직함·소속을 전제하지 말고, 요강 문구와 제출된 근거만으로 판단하라.\n"
             f"너는 오직 심사항목 '{criterion['name']}'만 심사한다. 다른 심사위원의 의견은 볼 수 없다.\n"
             f"요강 원문: \"{criterion.get('quoted_text') or '(원문 인용 없음)'}\"\n"
             f"확인 포인트: {json.dumps(judge.get('focus_points', []), ensure_ascii=False)}\n"

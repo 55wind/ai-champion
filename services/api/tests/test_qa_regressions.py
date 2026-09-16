@@ -6,7 +6,7 @@ import pytest
 
 from brainpartner.config import Settings
 from brainpartner.identity import classify_source_type, dedupe_candidates, identity_keys
-from brainpartner.models import Assessment, AssessmentCreate, Evidence
+from brainpartner.models import Assessment, AssessmentCreate, Evidence, JudgeProfile
 from brainpartner.net import html_to_text
 from brainpartner.pipeline import aggregate_score
 from brainpartner.search.base import Candidate
@@ -261,3 +261,34 @@ def test_upload_rules_per_purpose_and_type():
         validate_upload(s, "a.pdf", 0, "idea")
     with pytest.raises(UploadRejected, match="20MB"):
         validate_upload(s, "a.pdf", 50 * 1024 * 1024, "idea")
+
+
+# ---------- 심사위원 표시: 가상 경력 금지 ----------
+
+
+def test_judge_profile_strips_fabricated_credentials():
+    """모델이나 과거 기록이 경력·직함·소속을 넣어도 읽는 시점에 지운다."""
+    j = JudgeProfile(
+        judge_id="J1A", criterion="기술 혁신성", seat="A",
+        name="김○○ 박사 · 15년 경력 임베디드 전문가",
+        expertise="15년 경력 임베디드 하드웨어 책임연구원",
+        perspective="한국전자통신연구원 재직 경험을 바탕으로 기술 완성도를 본다",
+    )
+    assert j.name == "심사위원 A"
+    assert j.expertise == "임베디드 하드웨어"
+    for banned in ("경력", "박사", "책임연구원", "재직"):
+        assert banned not in j.expertise
+        assert banned not in j.perspective
+
+
+def test_judge_profile_falls_back_to_criterion_when_only_credentials():
+    j = JudgeProfile(judge_id="J2B", criterion="사업화 가능성", seat="B", expertise="대표이사")
+    assert j.expertise == "사업화 가능성"
+    assert j.name == "심사위원 B"
+
+
+def test_judge_profile_keeps_plain_domain():
+    j = JudgeProfile(judge_id="J3C", criterion="현장 적용성", seat="C",
+                     expertise="노인 돌봄 정책", perspective="실제 수혜자가 쓸 수 있는지 확인한다")
+    assert j.expertise == "노인 돌봄 정책"
+    assert j.perspective == "실제 수혜자가 쓸 수 있는지 확인한다"

@@ -475,11 +475,11 @@ class Pipeline:
                     # 모델이 빠뜨린 자리는 요강 문구만으로 기본 심사위원을 채운다(항목 누락 방지).
                     self._audit(a, "evaluate", "judge_persona_defaulted", f"{crit.name}/{seat}")
                 panel.append(JudgeProfile(
+                    # name·expertise는 JudgeProfile 검증기가 '심사위원 {seat}' + 분야명으로 정리한다(가상 경력 금지).
                     judge_id=f"J{i + 1}{seat}",
                     criterion=crit.name,
                     seat=seat,
-                    name=g.name if g else f"심사위원 {seat} · {crit.name}",
-                    expertise=g.expertise if g else f"'{crit.name}' 심사",
+                    expertise=g.expertise if g else crit.name,
                     perspective=g.perspective if g else default_perspective[seat],
                     focus_points=list(g.focus_points) if g else ([crit.quoted_text] if crit.quoted_text else []),
                     model=self.llm.model_for("critic" if seat == "B" else "judge"),
