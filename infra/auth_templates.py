@@ -58,11 +58,27 @@ def call(method: str, url: str, access_token: str, project: str, payload: dict |
         return json.loads(res.read().decode("utf-8"))
 
 
+def ensure_brand(project: str, access: str, support_email: str) -> None:
+    """메일 제목·본문의 %APP_NAME%은 OAuth 동의 화면의 앱 이름을 쓴다.
+
+    설정하지 않으면 프로젝트 ID가 그대로 노출된다(예: "Reset your password for project-997c...").
+    """
+    brands = call("GET", f"https://iap.googleapis.com/v1/projects/{project}/brands", access, project).get("brands", [])
+    if brands:
+        print(f"brand: {brands[0].get('applicationTitle')} (이미 설정됨 — 변경은 콘솔에서)")
+        return
+    brand = call("POST", f"https://iap.googleapis.com/v1/projects/{project}/brands", access, project,
+                 {"supportEmail": support_email, "applicationTitle": BRAND})
+    print("brand created:", brand.get("applicationTitle"))
+
+
 def main() -> None:
     project = sys.argv[1]
     site = next((a.split("=", 1)[1] for a in sys.argv[2:] if a.startswith("--site=")), f"https://{project}.web.app")
     access = token()
     base = f"{API}/{project}/config"
+    support = next((a.split("=", 1)[1] for a in sys.argv[2:] if a.startswith("--support-email=")), "pioneerpgw@gmail.com")
+    ensure_brand(project, access, support)
 
     templates = {
         "verifyEmailTemplate": (
