@@ -487,7 +487,7 @@ export function LandingPage() {
             <p className="lp-big lp-big-2">Proof Before Pitch</p>
           </div>
           <div className="lp-hero-copy">
-            <p className="lp-eyebrow">근거 기반 아이디어 판단 · 공모전 사전평가</p>
+            <p className="lp-eyebrow">근거 기반 아이디어 판단</p>
             <h1 className="lp-hero-title">
               Idea <em>Check-in</em>
             </h1>
