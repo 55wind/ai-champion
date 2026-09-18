@@ -1,4 +1,5 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useAuth } from "./auth/context";
 import { AuthProvider } from "./auth/AuthProvider";
 import { AppLayout } from "./components/AppLayout";
 import { RequireAuth } from "./components/RequireAuth";
@@ -7,6 +8,14 @@ import { AssessmentDetailRoute } from "./pages/AssessmentDetailPage";
 import { HomePage } from "./pages/HomePage";
 import { NewAssessmentPage } from "./pages/NewAssessmentPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { SignInPage } from "./pages/SignInPage";
+import { Landing } from "./landing/Landing";
+
+function LoginRoute() {
+  const { loading, user } = useAuth();
+  if (loading) return null;
+  return user ? <Navigate to="/" replace /> : <SignInPage />;
+}
 
 export default function App() {
   return (
@@ -14,6 +23,8 @@ export default function App() {
       <SnackbarProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="intro" element={<Landing />} />
+            <Route path="login" element={<LoginRoute />} />
             <Route
               element={
                 <RequireAuth>

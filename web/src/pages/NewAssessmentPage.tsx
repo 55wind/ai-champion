@@ -1,14 +1,12 @@
-import { ActionButton, Box, HStack, Icon, PrefixIcon, Skeleton, Text, VStack } from "@seed-design/react";
+import { ActionButton, Box, HStack, Icon, Skeleton, Text, VStack } from "@seed-design/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { createAssessment, getAssessment } from "../api/client";
 import type { AnalysisScope, AssessmentCreate } from "../api/types";
-import { Card, SectionHeader } from "../components/common";
 import { FileUploadField, type UploadState } from "../components/FileUploadField";
 import { Callout } from "../components/seed/callout";
-import { Checkbox, CheckboxGroup } from "../components/seed/checkbox";
+import { GrayBand, PageHero, PillTabs, Sheet } from "../components/SubPage";
 import {
-  IconChevronLeftLine,
   IconDocumentLine,
   IconExclamationmarkCircleFill,
   IconInfoCircleFill,
@@ -27,6 +25,8 @@ const DESCRIPTION_MIN = 20;
 const DESCRIPTION_MAX = 20000;
 const TITLE_MAX = 200;
 const TEAM_MAX = 4000;
+
+type SectionId = "sec-idea" | "sec-contest" | "sec-scope";
 
 const EMPTY_UPLOAD: UploadState = { objectUri: null, uploading: false, fileName: null };
 
@@ -84,6 +84,24 @@ export function NewAssessmentPage() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [activeSec, setActiveSec] = useState<SectionId>("sec-idea");
+
+  // 스크롤 위치에 맞춰 단계 탭을 켠다.
+  useEffect(() => {
+    const els = (["sec-idea", "sec-contest", "sec-scope"] as const)
+      .map((id) => document.getElementById(id))
+      .filter((e): e is HTMLElement => !!e);
+    if (!els.length || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.filter((e) => e.isIntersecting).sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0];
+        if (hit) setActiveSec(hit.target.id as SectionId);
+      },
+      { rootMargin: "-30% 0px -60% 0px" },
+    );
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [loadingParent]);
 
   useEffect(() => {
     if (!parentId) return;
@@ -145,11 +163,23 @@ export function NewAssessmentPage() {
 
   const hasContest = !!(form.contestUrl.trim() || contestUpload.objectUri || form.inheritedContestFile);
 
+  const goSection = (id: SectionId) => {
+    setActiveSec(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
     setSubmitError(null);
-    if (hasErrors || uploading) return;
+    if (hasErrors) {
+      // 첫 번째로 잘못된 구간으로 이동한다.
+      const first: SectionId =
+        errors.title || errors.description ? "sec-idea" : errors.contestUrl ? "sec-contest" : "sec-scope";
+      goSection(first);
+      return;
+    }
+    if (uploading) return;
 
     const body: AssessmentCreate = {
       idea: {
@@ -179,219 +209,223 @@ export function NewAssessmentPage() {
     }
   };
 
+  const sections: { value: SectionId; label: string }[] = [
+    { value: "sec-idea", label: "01 아이디어" },
+    { value: "sec-contest", label: "02 공모전 요강" },
+    { value: "sec-scope", label: "03 분석 범위" },
+  ];
+
+  const hero = (
+    <PageHero
+      en="New Check"
+      ko={parentId ? "보완 후 다시 검증" : "새 검증"}
+      lead={
+        parentId && parentTitle
+          ? `“${parentTitle}” v${parentVersion}의 입력을 불러왔어요. 보완한 내용을 반영해 새 버전으로 검증합니다.`
+          : "이미 가진 아이디어를 그대로 적어 주세요. 브레인파트너는 아이디어를 새로 만들거나 고쳐 쓰지 않아요."
+      }
+    />
+  );
+
   if (loadingParent) {
     return (
-      <VStack gap="x4">
-        <Skeleton radius="8" height="32px" width="60%" />
-        <Skeleton radius="16" height="320px" width="full" />
-      </VStack>
+      <>
+        {hero}
+        <GrayBand>
+          <VStack gap="x4">
+            <Skeleton radius="full" height="69px" width="full" />
+            <Skeleton radius="16" height="420px" width="full" />
+          </VStack>
+        </GrayBand>
+      </>
     );
   }
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} noValidate>
-      <VStack gap="x6">
-        <VStack gap="x2">
-          <Box>
-            <ActionButton type="button" variant="ghost" size="small" bleedX="asPadding" onClick={() => navigate(-1)}>
-              <PrefixIcon svg={<IconChevronLeftLine />} />
-              뒤로
-            </ActionButton>
-          </Box>
-          <Text as="h1" textStyle="t8Bold" color="fg.neutral">
-            {parentId ? "보완 후 다시 검증" : "새 검증"}
-          </Text>
-          <Text as="p" textStyle="t4Regular" color="fg.neutralMuted">
-            {parentId && parentTitle
-              ? `“${parentTitle}” v${parentVersion}의 입력을 불러왔어요. 보완한 내용을 반영해 새 버전으로 검증합니다.`
-              : "이미 가진 아이디어를 그대로 적어 주세요. 브레인파트너는 아이디어를 새로 만들거나 고쳐 쓰지 않아요."}
-          </Text>
-        </VStack>
+    <>
+      {hero}
+      <GrayBand>
+        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="bp-form">
+          <PillTabs label="입력 단계" role="navigation" items={sections} value={activeSec} onChange={goSection} />
 
-        {sandboxDraft && !loadingParent && !parentError && (
-          <Callout
-            tone="informative"
-            prefixIcon={<IconInfoCircleFill />}
-            description="요소별 겹침에서 켜 둔 항목으로 설명을 채웠어요. 이전 기획서 파일은 빠져 있어요."
-          />
-        )}
-
-        {parentError && (
-          <Callout tone="critical" prefixIcon={<IconExclamationmarkCircleFill />} description={parentError} />
-        )}
-
-        <Callout
-          tone="neutral"
-          prefixIcon={<IconInfoCircleFill />}
-          title="범위 고지"
-          description="본 서비스는 아이디어 단계의 유사 사례 탐색과 중복 위험 스크리닝을 지원합니다. 특허의 신규성·진보성·침해 여부에 관한 법률 의견이나 실제 공모전 결과를 보장하지 않습니다."
-        />
-
-        {/* 1. 아이디어 */}
-        <Card>
-          <VStack gap="x5">
-            <SectionHeader title="아이디어" description="문제, 해결 방식, 대상 사용자, 차별점이 드러나게 적을수록 판단이 정확해져요." />
-            <TextField
-              label="아이디어 제목"
-              showRequiredIndicator
-              required
-              value={form.title}
-              onValueChange={({ slicedValue }) => set("title", slicedValue)}
-              maxGraphemeCount={TITLE_MAX}
-              invalid={!!show("title")}
-              errorMessage={show("title")}
-            >
-              <TextFieldInput placeholder="예: 캠퍼스 분실물 AI 매칭 플랫폼" />
-            </TextField>
-            <TextField
-              label="아이디어 설명"
-              showRequiredIndicator
-              required
-              value={form.description}
-              onValueChange={({ slicedValue }) => set("description", slicedValue)}
-              maxGraphemeCount={DESCRIPTION_MAX}
-              description={`최소 ${DESCRIPTION_MIN}자`}
-              invalid={!!show("description")}
-              errorMessage={show("description")}
-            >
-              <TextFieldTextarea
-                placeholder="어떤 문제를, 누구를 위해, 어떤 방식으로 해결하는지, 기존과 무엇이 다른지 적어 주세요."
-                style={{ minHeight: 160 }}
-              />
-            </TextField>
-
-            {form.inheritedIdeaFile && !ideaUpload.objectUri ? (
-              <InheritedFile
-                label="아이디어 기획서 파일"
-                uri={form.inheritedIdeaFile}
-                name={form.inheritedIdeaFileName}
-                onRemove={() => set("inheritedIdeaFile", null)}
-              />
-            ) : (
-              <FileUploadField
-                label="아이디어 기획서 파일"
-                purpose="idea"
-                extensions={ALLOWED_UPLOAD_EXTENSIONS}
-                onChange={onIdeaUpload}
-              />
-            )}
-
-            <TextField
-              label="아이디어 기준 시점"
-              indicator="선택"
-              value={form.referenceDate}
-              onValueChange={({ value }) => set("referenceDate", value)}
-              description="이 날짜보다 먼저 공개된 문헌과 비교해요. 비워 두면 요청 시점을 기준으로 해요."
-            >
-              <TextFieldInput type="date" max={new Date().toISOString().slice(0, 10)} />
-            </TextField>
-
-            <TextField
-              label="팀 상황 (일정·예산·역량)"
-              indicator="선택"
-              value={form.teamContext}
-              onValueChange={({ slicedValue }) => set("teamContext", slicedValue)}
-              maxGraphemeCount={TEAM_MAX}
-              description="실현가능성 판단에만 사용해요."
-            >
-              <TextFieldTextarea placeholder="예: 4인 팀, 개발 기간 8주, 예산 50만 원, ML 경험자 1명" />
-            </TextField>
-          </VStack>
-        </Card>
-
-        {/* 2. 공모전 */}
-        <Card>
-          <VStack gap="x5">
-            <SectionHeader
-              title="공모전 요강"
-              description="URL이나 요강 파일을 넣으면 공식 심사 기준으로 모의 평가해요. 둘 다 비우면 유사 사례 판단만 제공해요."
+          {sandboxDraft && !parentError && (
+            <Callout
+              tone="informative"
+              prefixIcon={<IconInfoCircleFill />}
+              description="요소별 겹침에서 켜 둔 항목으로 설명을 채웠어요. 이전 기획서 파일은 빠져 있어요."
             />
-            <TextField
-              label="공모전 공고 URL"
-              indicator="선택"
-              value={form.contestUrl}
-              onValueChange={({ value }) => set("contestUrl", value)}
-              invalid={!!show("contestUrl")}
-              errorMessage={show("contestUrl")}
-            >
-              <TextFieldInput type="url" inputMode="url" placeholder="https://" autoComplete="off" />
-            </TextField>
-            {form.inheritedContestFile && !contestUpload.objectUri ? (
-              <InheritedFile
-                label="공모전 요강 파일"
-                uri={form.inheritedContestFile}
-                name={form.inheritedContestFileName}
-                onRemove={() => set("inheritedContestFile", null)}
-              />
-            ) : (
-              <FileUploadField
-                label="공모전 요강 파일"
-                purpose="contest"
-                extensions={CONTEST_UPLOAD_EXTENSIONS}
-                onChange={onContestUpload}
-              />
-            )}
-            {!hasContest && (
-              <Text as="p" textStyle="t3Regular" color="fg.neutralSubtle">
-                공모전 정보가 없으면 ‘공모전 모의 평가’ 결과는 비어 있어요.
-              </Text>
-            )}
-          </VStack>
-        </Card>
+          )}
+          {parentError && (
+            <Callout tone="critical" prefixIcon={<IconExclamationmarkCircleFill />} description={parentError} />
+          )}
 
-        {/* 3. 분석 범위 */}
-        <Card>
-          <VStack gap="x4">
-            <CheckboxGroup
-              label="분석 범위"
-              showRequiredIndicator
-              description="선택한 출처에서만 유사 사례를 찾아요. 출처별 판단은 하나의 점수로 합치지 않아요."
-              errorMessage={show("scope")}
-            >
-              {SCOPE_ORDER.map((s) => (
-                <Checkbox
-                  key={s}
-                  label={SCOPE_LABEL[s]}
-                  checked={form.scope.includes(s)}
-                  onCheckedChange={(checked) =>
-                    set("scope", checked ? [...form.scope, s] : form.scope.filter((x) => x !== s))
-                  }
-                />
-              ))}
-            </CheckboxGroup>
-          </VStack>
-        </Card>
-
-        {submitError && (
-          <Callout
-            tone="critical"
-            prefixIcon={<IconExclamationmarkCircleFill />}
-            title="검증을 시작하지 못했어요"
-            description={submitError}
-          />
-        )}
-        {submitted && hasErrors && (
-          <Callout tone="warning" prefixIcon={<IconExclamationmarkCircleFill />} description="입력 내용을 다시 확인해 주세요." />
-        )}
-
-        <HStack gap="x3" justify="flex-end" wrap>
-          <ActionButton type="button" variant="neutralWeak" size="large" onClick={() => navigate(-1)}>
-            취소
-          </ActionButton>
-          <ActionButton
-            type="submit"
-            variant="brandSolid"
-            size="large"
-            loading={submitting}
-            disabled={uploading}
-            flexGrow={1}
-            style={{ maxWidth: 320 }}
+          <Sheet
+            id="sec-idea"
+            cate="STEP 01"
+            title="아이디어"
+            desc="문제, 해결 방식, 대상 사용자, 차별점이 드러나게 적을수록 판단이 정확해져요."
           >
-            {uploading ? "파일 업로드 중…" : parentId ? "새 버전으로 검증 시작" : "검증 시작"}
-          </ActionButton>
-        </HStack>
-      </VStack>
-    </form>
+            <div className="bp-fields">
+              <TextField
+                label="아이디어 제목"
+                showRequiredIndicator
+                required
+                value={form.title}
+                onValueChange={({ slicedValue }) => set("title", slicedValue)}
+                maxGraphemeCount={TITLE_MAX}
+                invalid={!!show("title")}
+                errorMessage={show("title")}
+              >
+                <TextFieldInput placeholder="예: 캠퍼스 분실물 AI 매칭 플랫폼" />
+              </TextField>
+              <TextField
+                label="아이디어 설명"
+                showRequiredIndicator
+                required
+                value={form.description}
+                onValueChange={({ slicedValue }) => set("description", slicedValue)}
+                maxGraphemeCount={DESCRIPTION_MAX}
+                description={`최소 ${DESCRIPTION_MIN}자`}
+                invalid={!!show("description")}
+                errorMessage={show("description")}
+              >
+                <TextFieldTextarea
+                  placeholder="어떤 문제를, 누구를 위해, 어떤 방식으로 해결하는지, 기존과 무엇이 다른지 적어 주세요."
+                  style={{ minHeight: 180 }}
+                />
+              </TextField>
+
+              {form.inheritedIdeaFile && !ideaUpload.objectUri ? (
+                <InheritedFile
+                  label="아이디어 기획서 파일"
+                  uri={form.inheritedIdeaFile}
+                  name={form.inheritedIdeaFileName}
+                  onRemove={() => set("inheritedIdeaFile", null)}
+                />
+              ) : (
+                <FileUploadField
+                  label="아이디어 기획서 파일"
+                  purpose="idea"
+                  extensions={ALLOWED_UPLOAD_EXTENSIONS}
+                  onChange={onIdeaUpload}
+                />
+              )}
+
+              <div className="bp-fields-2">
+                <TextField
+                  label="아이디어 기준 시점"
+                  indicator="선택"
+                  value={form.referenceDate}
+                  onValueChange={({ value }) => set("referenceDate", value)}
+                  description="이 날짜보다 먼저 공개된 문헌과 비교해요. 비우면 요청 시점 기준이에요."
+                >
+                  <TextFieldInput type="date" max={new Date().toISOString().slice(0, 10)} />
+                </TextField>
+                <TextField
+                  label="팀 상황 (일정·예산·역량)"
+                  indicator="선택"
+                  value={form.teamContext}
+                  onValueChange={({ slicedValue }) => set("teamContext", slicedValue)}
+                  maxGraphemeCount={TEAM_MAX}
+                  description="실현가능성 판단에만 사용해요."
+                >
+                  <TextFieldInput placeholder="예: 4인 팀, 8주, 예산 50만 원" />
+                </TextField>
+              </div>
+            </div>
+          </Sheet>
+
+          <Sheet
+            id="sec-contest"
+            cate="STEP 02"
+            title="공모전 요강"
+            desc="URL이나 요강 파일을 넣으면 공식 심사 기준으로 모의 평가해요. 둘 다 비우면 유사 사례 판단만 제공해요."
+          >
+            <div className="bp-fields">
+              <TextField
+                label="공모전 공고 URL"
+                indicator="선택"
+                value={form.contestUrl}
+                onValueChange={({ value }) => set("contestUrl", value)}
+                invalid={!!show("contestUrl")}
+                errorMessage={show("contestUrl")}
+              >
+                <TextFieldInput type="url" inputMode="url" placeholder="https://" autoComplete="off" />
+              </TextField>
+              {form.inheritedContestFile && !contestUpload.objectUri ? (
+                <InheritedFile
+                  label="공모전 요강 파일"
+                  uri={form.inheritedContestFile}
+                  name={form.inheritedContestFileName}
+                  onRemove={() => set("inheritedContestFile", null)}
+                />
+              ) : (
+                <FileUploadField
+                  label="공모전 요강 파일"
+                  purpose="contest"
+                  extensions={CONTEST_UPLOAD_EXTENSIONS}
+                  onChange={onContestUpload}
+                />
+              )}
+              {!hasContest && (
+                <Text as="p" textStyle="t3Regular" color="fg.neutralSubtle">
+                  공모전 정보가 없으면 ‘공모전 모의 평가’ 결과는 비어 있어요.
+                </Text>
+              )}
+            </div>
+          </Sheet>
+
+          <Sheet
+            id="sec-scope"
+            cate="STEP 03"
+            title="분석 범위"
+            desc="선택한 출처에서만 유사 사례를 찾아요. 출처별 판단은 하나의 점수로 합치지 않아요."
+          >
+            <fieldset className="bp-toggles" aria-describedby={show("scope") ? "scope-error" : undefined}>
+              <legend className="bp-sr">분석 범위 (하나 이상 필수)</legend>
+              {SCOPE_ORDER.map((sc) => (
+                <label key={sc} className="bp-toggle">
+                  <input
+                    type="checkbox"
+                    checked={form.scope.includes(sc)}
+                    onChange={(e) =>
+                      set("scope", e.target.checked ? [...form.scope, sc] : form.scope.filter((x) => x !== sc))
+                    }
+                  />
+                  <span>{SCOPE_LABEL[sc]}</span>
+                </label>
+              ))}
+            </fieldset>
+            {show("scope") && (
+              <p id="scope-error" className="bp-error" role="alert">
+                {show("scope")}
+              </p>
+            )}
+          </Sheet>
+
+          {submitError && (
+            <Callout
+              tone="critical"
+              prefixIcon={<IconExclamationmarkCircleFill />}
+              title="검증을 시작하지 못했어요"
+              description={submitError}
+            />
+          )}
+          {submitted && hasErrors && (
+            <Callout tone="warning" prefixIcon={<IconExclamationmarkCircleFill />} description="입력 내용을 다시 확인해 주세요." />
+          )}
+
+          <div className="bp-submitbar">
+            <button type="button" className="bp-pill bp-pill-line bp-pill-lg" onClick={() => navigate(-1)}>
+              취소
+            </button>
+            <button type="submit" className="bp-pill bp-pill-point bp-pill-lg bp-grow" disabled={submitting || uploading}>
+              {submitting ? "요청 중…" : uploading ? "파일 업로드 중…" : parentId ? "새 버전으로 검증 시작" : "검증 시작"}
+            </button>
+          </div>
+        </form>
+      </GrayBand>
+    </>
   );
 }
 

@@ -1,4 +1,6 @@
 import "@seed-design/css/all.css";
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+import "@fontsource-variable/geist";
 import "./app.css";
 
 import { StrictMode } from "react";

@@ -130,7 +130,6 @@ export function Quote({ children }: { children: ReactNode }) {
       paddingX="x3"
       paddingY="x2"
       margin={0}
-      className="bp-quote"
     >
       <Text textStyle="t3Regular" color="fg.neutralMuted" whiteSpace="pre-wrap">
         {children}

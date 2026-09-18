@@ -1,15 +1,4 @@
-import {
-  ActionButton,
-  Badge,
-  Box,
-  ChipTabs,
-  HStack,
-  PrefixIcon,
-  Skeleton,
-  Text,
-  useSnackbarAdapter,
-  VStack,
-} from "@seed-design/react";
+import { ActionButton, Skeleton, useSnackbarAdapter, VStack } from "@seed-design/react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { deleteAssessment, getReportMarkdown } from "../api/client";
@@ -24,7 +13,9 @@ import { PipelineProgress } from "../components/assessment/PipelineProgress";
 import { RubricSection } from "../components/assessment/RubricSection";
 import { UncertaintySection } from "../components/assessment/UncertaintySection";
 import { VersionsSection } from "../components/assessment/VersionsSection";
-import { EmptyState, StatusBadge } from "../components/common";
+import { EmptyState } from "../components/common";
+import { GrayBand } from "../components/SubPage";
+import { TabRing } from "../components/assessment/TabRing";
 import {
   AlertDialogAction,
   AlertDialogContent,
@@ -35,29 +26,24 @@ import {
   AlertDialogTitle,
 } from "../components/seed/alert-dialog";
 import { Callout } from "../components/seed/callout";
-import {
-  IconArrowClockwiseLine,
-  IconArrowDownLine,
-  IconChevronLeftLine,
-  IconExclamationmarkCircleFill,
-  IconTrashcanLine,
-} from "../components/seed/icons";
+import { IconExclamationmarkCircleFill } from "../components/seed/icons";
 import { Snackbar } from "../components/seed/snackbar";
 import { formatDateTime } from "../lib/format";
+import { STATUS_LABEL } from "../lib/labels";
 import { isInProgress, useAssessment } from "../lib/useAssessment";
 
-const TABS = [
-  { value: "structure", label: "아이디어 구조표" },
-  { value: "evidence", label: "유사 사례" },
-  { value: "sandbox", label: "요소별 겹침" },
-  { value: "judgments", label: "출처별 판단" },
-  { value: "rubric", label: "공모전 모의 평가" },
-  { value: "uncertainty", label: "불확실성" },
-  { value: "improvements", label: "보완 우선순위" },
-  { value: "versions", label: "버전 비교" },
-] as const;
+import { RESULT_SECTIONS as TABS } from "../lib/resultSections";
 
 type TabValue = (typeof TABS)[number]["value"];
+
+// 링 항목 옆에 붙는 건수
+const TAB_COUNT: Partial<Record<TabValue, (a: Assessment) => number>> = {
+  evidence: (a) => a.evidence.length,
+  judgments: (a) => a.judgments.length,
+  rubric: (a) => a.rubric_evaluation.length,
+  uncertainty: (a) => a.uncertainty_notes.length,
+  improvements: (a) => a.improvements.length,
+};
 
 export function AssessmentDetailRoute() {
   const { id = "" } = useParams();
@@ -71,7 +57,9 @@ function AssessmentDetailPage({ id }: { id: string }) {
   if (!data) {
     if (error) {
       const notFound = error instanceof ApiError && (error.status === 404 || error.status === 403);
-      return notFound ? (
+      return (
+        <GrayBand>
+          {notFound ? (
         <EmptyState
           title="검증을 찾을 수 없어요"
           description="삭제되었거나 접근 권한이 없는 검증입니다."
@@ -89,14 +77,18 @@ function AssessmentDetailPage({ id }: { id: string }) {
           description={error.message}
           linkProps={{ children: "다시 시도", onClick: reload }}
         />
+          )}
+        </GrayBand>
       );
     }
     return (
-      <VStack gap="x4">
-        <Skeleton radius="8" height="28px" width="50%" />
-        <Skeleton radius="8" height="20px" width="30%" />
-        <Skeleton radius="16" height="360px" width="full" />
-      </VStack>
+      <GrayBand>
+        <VStack gap="x4">
+          <Skeleton radius="8" height="28px" width="50%" />
+          <Skeleton radius="8" height="20px" width="30%" />
+          <Skeleton radius="16" height="360px" width="full" />
+        </VStack>
+      </GrayBand>
     );
   }
 
@@ -155,146 +147,100 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
   };
 
   return (
-    <VStack gap="x6">
-      {/* 헤더 */}
-      <VStack gap="x3">
-        <Box>
-          <ActionButton variant="ghost" size="small" bleedX="asPadding" onClick={() => navigate("/")}>
-            <PrefixIcon svg={<IconChevronLeftLine />} />
-            내 검증
-          </ActionButton>
-        </Box>
-        <VStack gap="x2">
-          <HStack gap="x2" align="center" wrap>
-            <Badge tone="neutral" variant="outline" size="large">
-              v{a.version}
-            </Badge>
-            <StatusBadge status={a.status} size="large" />
-          </HStack>
-          <Text as="h1" textStyle="t8Bold" color="fg.neutral">
-            {a.request.idea.title}
-          </Text>
-          <Text textStyle="t3Regular" color="fg.neutralSubtle">
-            요청 {formatDateTime(a.created_at)} · 갱신 {formatDateTime(a.updated_at)}
-          </Text>
-        </VStack>
-        <HStack gap="x2" wrap>
-          <ActionButton
-            variant="neutralWeak"
-            size="small"
+    <>
+      <section className="bp-view-head">
+        <p className="bp-cate">
+          {STATUS_LABEL[a.status]} · v{a.version}
+        </p>
+        <h1 className="bp-view-title">{a.request.idea.title}</h1>
+        <p className="bp-view-date">
+          요청 {formatDateTime(a.created_at)} · 갱신 {formatDateTime(a.updated_at)}
+        </p>
+        <div className="bp-view-actions">
+          <button type="button" className="bp-pill bp-pill-line" onClick={() => navigate("/")}>
+            ← 목록
+          </button>
+          <button
+            type="button"
+            className="bp-pill bp-pill-line"
             onClick={() => void handleDownload()}
-            disabled={!hasResults}
-            loading={downloading}
+            disabled={!hasResults || downloading}
           >
-            <PrefixIcon svg={<IconArrowDownLine />} />
-            리포트 내려받기
-          </ActionButton>
+            {downloading ? "내려받는 중…" : "리포트 내려받기"}
+          </button>
           {!running && (
-            <ActionButton
-              variant="neutralWeak"
-              size="small"
-              onClick={() => navigate(`/new?parent=${a.assessment_id}`)}
-            >
-              <PrefixIcon svg={<IconArrowClockwiseLine />} />
+            <button type="button" className="bp-pill bp-pill-point" onClick={() => navigate(`/new?parent=${a.assessment_id}`)}>
               보완 후 다시 검증
-            </ActionButton>
+            </button>
           )}
-          <ActionButton variant="ghost" size="small" color="fg.critical" onClick={() => setDeleteOpen(true)}>
-            <PrefixIcon svg={<IconTrashcanLine />} />
+          <button type="button" className="bp-pill bp-pill-danger" onClick={() => setDeleteOpen(true)}>
             삭제
-          </ActionButton>
-        </HStack>
-      </VStack>
+          </button>
+        </div>
+      </section>
 
-      {pollError && (
-        <Callout
-          tone="warning"
-          prefixIcon={<IconExclamationmarkCircleFill />}
-          description={`최신 상태를 불러오지 못했어요: ${pollError.message}`}
-        />
-      )}
+      <GrayBand>
+        <VStack gap="x5">
+          {pollError && (
+            <Callout
+              tone="warning"
+              prefixIcon={<IconExclamationmarkCircleFill />}
+              description={`최신 상태를 불러오지 못했어요: ${pollError.message}`}
+            />
+          )}
 
-      {a.status === "withheld" && (
-        <Callout
-          tone="warning"
-          prefixIcon={<IconExclamationmarkCircleFill />}
-          title="판단 유보"
-          description={
-            `두 차례 재검색·재평가 후에도 평가자 간 판단 또는 근거가 충돌해, 단일 결론 대신 판단을 유보했어요. ` +
-            `‘출처별 판단’에서 쟁점과 평가자별 라벨을, ‘불확실성’에서 불일치 지표를 확인하세요.` +
-            (a.disagreement.label_conflicts ? ` (라벨 충돌 ${a.disagreement.label_conflicts}건, 재평가 ${a.disagreement.rounds}회)` : "")
-          }
-        />
-      )}
-      {a.status === "failed" && (
-        <Callout
-          tone="critical"
-          prefixIcon={<IconExclamationmarkCircleFill />}
-          title="검증에 실패했어요"
-          description={a.error || "처리 중 오류가 발생했습니다. 입력 파일을 확인한 뒤 다시 시도해 주세요."}
-        />
-      )}
+          {a.status === "withheld" && (
+            <Callout
+              tone="warning"
+              prefixIcon={<IconExclamationmarkCircleFill />}
+              title="판단 유보"
+              description={
+                `두 차례 재검색·재평가 후에도 평가자 간 판단 또는 근거가 충돌해, 단일 결론 대신 판단을 유보했어요. ` +
+                `‘출처별 판단’에서 쟁점과 평가자별 라벨을, ‘불확실성’에서 불일치 지표를 확인하세요.` +
+                (a.disagreement.label_conflicts ? ` (라벨 충돌 ${a.disagreement.label_conflicts}건, 재평가 ${a.disagreement.rounds}회)` : "")
+              }
+            />
+          )}
+          {a.status === "failed" && (
+            <Callout
+              tone="critical"
+              prefixIcon={<IconExclamationmarkCircleFill />}
+              title="검증에 실패했어요"
+              description={a.error || "처리 중 오류가 발생했습니다. 입력 파일을 확인한 뒤 다시 시도해 주세요."}
+            />
+          )}
 
-      {running && <PipelineProgress assessment={a} />}
-      {a.status === "failed" && <PipelineProgress assessment={a} showCoverage={a.coverage.length > 0} />}
+          {running && <PipelineProgress assessment={a} />}
+          {a.status === "failed" && <PipelineProgress assessment={a} showCoverage={a.coverage.length > 0} />}
 
-      {hasResults && (
-        <ChipTabs.Root
-          variant="neutralSolid"
-          size="large"
-          value={tab}
-          onValueChange={(v) => {
-            const next = new URLSearchParams(params);
-            next.set("tab", v);
-            setParams(next, { replace: true });
-          }}
-        >
-          <VStack gap="x5">
-            <div className="bp-chip-scroll">
-              <ChipTabs.List aria-label="검증 결과 섹션">
-                {TABS.map((t) => (
-                  <ChipTabs.Trigger key={t.value} value={t.value}>
-                    {t.label}
-                  </ChipTabs.Trigger>
-                ))}
-              </ChipTabs.List>
-            </div>
-            <ChipTabs.Content value="structure">
-              <IdeaSpecSection assessment={a} />
-            </ChipTabs.Content>
-            <ChipTabs.Content value="evidence">
-              <EvidenceSection evidence={a.evidence} />
-            </ChipTabs.Content>
-            <ChipTabs.Content value="sandbox">
-              {tab === "sandbox" && <BlockSandboxSection assessment={a} />}
-            </ChipTabs.Content>
-            <ChipTabs.Content value="judgments">
-              <JudgmentsSection judgments={a.judgments} evidence={a.evidence} />
-            </ChipTabs.Content>
-            <ChipTabs.Content value="rubric">
-              <RubricSection
-                rubricSpec={a.rubric_spec}
-                evaluation={a.rubric_evaluation}
-                judgePanel={a.judge_panel}
+          {hasResults && (
+            <>
+              <TabRing
+                label="검증 결과 섹션"
+                items={TABS.map((t) => ({ ...t, count: TAB_COUNT[t.value]?.(a) ?? null }))}
+                value={tab}
+                onChange={(v) => {
+                  const next = new URLSearchParams(params);
+                  next.set("tab", v);
+                  setParams(next, { replace: true });
+                }}
               />
-            </ChipTabs.Content>
-            <ChipTabs.Content value="uncertainty">
-              <UncertaintySection assessment={a} />
-            </ChipTabs.Content>
-            <ChipTabs.Content value="improvements">
-              <ImprovementsSection improvements={a.improvements} />
-            </ChipTabs.Content>
-            <ChipTabs.Content value="versions">
-              <VersionsSection assessment={a} />
-            </ChipTabs.Content>
-          </VStack>
-        </ChipTabs.Root>
-      )}
-
-      <Text as="p" textStyle="t2Regular" color="fg.neutralSubtle">
-        본 결과는 아이디어 단계의 유사 사례 탐색과 중복 위험 스크리닝이며, 특허의 신규성·진보성·침해 여부에 관한 법률
-        의견이나 실제 공모전 결과를 보장하지 않습니다.
-      </Text>
+              <div role="tabpanel" aria-label={TABS.find((t) => t.value === tab)?.label}>
+                {tab === "structure" && <IdeaSpecSection assessment={a} />}
+                {tab === "evidence" && <EvidenceSection evidence={a.evidence} />}
+                {tab === "sandbox" && <BlockSandboxSection assessment={a} />}
+                {tab === "judgments" && <JudgmentsSection judgments={a.judgments} evidence={a.evidence} />}
+                {tab === "rubric" && (
+                  <RubricSection rubricSpec={a.rubric_spec} evaluation={a.rubric_evaluation} judgePanel={a.judge_panel} />
+                )}
+                {tab === "uncertainty" && <UncertaintySection assessment={a} />}
+                {tab === "improvements" && <ImprovementsSection improvements={a.improvements} />}
+                {tab === "versions" && <VersionsSection assessment={a} />}
+              </div>
+            </>
+          )}
+        </VStack>
+      </GrayBand>
 
       <AlertDialogRoot open={deleteOpen} onOpenChange={(open) => !deleting && setDeleteOpen(open)}>
         <AlertDialogContent>
@@ -314,6 +260,6 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialogRoot>
-    </VStack>
+    </>
   );
 }

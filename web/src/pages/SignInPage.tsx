@@ -1,5 +1,6 @@
 import { ActionButton, Box, Divider, Text, VisuallyHidden, VStack } from "@seed-design/react";
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/context";
 import { BrandLogo } from "../components/BrandLogo";
 import { Card } from "../components/common";
@@ -98,6 +99,11 @@ export function SignInPage() {
   return (
     <VStack as="main" minHeight="100dvh" justify="center" align="center" paddingX="x4" paddingY="x10">
       <Box width="full" maxWidth="420px">
+        <Box mb="x3">
+          <Link to="/intro" className="bp-link">
+            ← 서비스 소개 보기
+          </Link>
+        </Box>
         <Card padding="x8">
           <VStack gap="x6">
             <VStack gap="x3">

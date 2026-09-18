@@ -1,23 +1,28 @@
-import { ActionButton, Badge, Box, Grid, HStack, PrefixIcon, Skeleton, Text, VStack } from "@seed-design/react";
+import { Skeleton, VStack } from "@seed-design/react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { listAssessments } from "../api/client";
-import type { AssessmentSummary } from "../api/types";
-import { Card, EmptyState, SectionHeader, StatusBadge } from "../components/common";
+import type { AssessmentStatus, AssessmentSummary } from "../api/types";
+import { GrayBand, PageHero, PillTabs } from "../components/SubPage";
 import { Callout } from "../components/seed/callout";
-import { IconExclamationmarkCircleFill, IconPlusLine } from "../components/seed/icons";
+import { IconExclamationmarkCircleFill } from "../components/seed/icons";
 import { formatDateTime } from "../lib/format";
+import { STATUS_LABEL } from "../lib/labels";
 
-const VALUES = [
-  { title: "근거 기반 판단", body: "특허·논문·제품·과거 수상작 원문에서 찾은 근거만 인용하고, 검증 실패도 숨기지 않아요." },
-  { title: "출처별로 따로", body: "특허 유사성과 시장 중복을 하나의 '유일성 점수'로 합치지 않아요." },
-  { title: "공식 기준으로 모의 평가", body: "공모전 요강의 실제 심사항목·배점으로만 평가하고, 수상 확률은 예측하지 않아요." },
+type Filter = "all" | "progress" | "completed" | "withheld" | "failed";
+
+const FILTERS: { value: Filter; label: string; match: (s: AssessmentStatus) => boolean }[] = [
+  { value: "all", label: "전체", match: () => true },
+  { value: "progress", label: "분석 중", match: (s) => s === "queued" || s === "running" },
+  { value: "completed", label: "완료", match: (s) => s === "completed" },
+  { value: "withheld", label: "판단 유보", match: (s) => s === "withheld" },
+  { value: "failed", label: "실패", match: (s) => s === "failed" },
 ];
 
 export function HomePage() {
-  const navigate = useNavigate();
   const [items, setItems] = useState<AssessmentSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
 
   const load = useCallback(async () => {
     try {
@@ -53,51 +58,41 @@ export function HomePage() {
     return () => clearInterval(t);
   }, [hasRunning, load]);
 
-  return (
-    <VStack gap={{ base: "x6", md: "x8" }}>
-      <Card padding={{ base: "x5", md: "x8" }}>
-        <VStack gap="x5">
-          <VStack gap="x2">
-            <Text textStyle="t3Bold" color="fg.brand">
-              근거 기반 아이디어 판단 · 공모전 사전평가
-            </Text>
-            <Text as="h1" textStyle="t8Bold" color="fg.neutral">
-              이미 가진 아이디어를
-              <br />
-              근거로 냉정하게 판단해 드려요
-            </Text>
-            <Text as="p" textStyle="t4Regular" color="fg.neutralMuted">
-              브레인파트너는 아이디어를 대신 만들지 않습니다. 유사 사례와 공모전 심사 기준에 비춰 겹치는 부분,
-              부족한 근거, 보완 우선순위를 알려드려요.
-            </Text>
-          </VStack>
-          <HStack gap="x3" wrap>
-            <ActionButton variant="brandSolid" size="large" onClick={() => navigate("/new")}>
-              <PrefixIcon svg={<IconPlusLine />} />새 검증 시작
-            </ActionButton>
-          </HStack>
-          <Grid columns={{ base: 1, md: 3 }} gap="x3">
-            {VALUES.map((v) => (
-              <Box key={v.title} bg="bg.neutralWeak" borderRadius="r3" padding="x4">
-                <VStack gap="x1">
-                  <Text textStyle="t4Bold" color="fg.neutral">
-                    {v.title}
-                  </Text>
-                  <Text textStyle="t3Regular" color="fg.neutralMuted">
-                    {v.body}
-                  </Text>
-                </VStack>
-              </Box>
-            ))}
-          </Grid>
-        </VStack>
-      </Card>
+  const match = FILTERS.find((f) => f.value === filter)!.match;
+  const shown = (items ?? []).filter((i) => match(i.status));
+  const count = (f: (typeof FILTERS)[number]) => (items ?? []).filter((i) => f.match(i.status)).length;
 
-      <VStack gap="x4">
-        <SectionHeader
-          title="내 검증"
-          description="같은 아이디어를 보완해 다시 검증하면 버전으로 쌓여요."
+  return (
+    <>
+      <PageHero
+        en="My Checks"
+        ko="내 검증"
+        lead="같은 아이디어를 보완해 다시 검증하면 버전으로 쌓여요."
+      />
+      <GrayBand>
+        <PillTabs
+          label="검증 상태"
+          items={FILTERS.map((f) => ({
+            value: f.value,
+            label: (
+              <>
+                {f.label}
+                {items && <span className="bp-pilltab-n">{count(f)}</span>}
+              </>
+            ),
+          }))}
+          value={filter}
+          onChange={setFilter}
         />
+
+        <Link to="/new" className="bp-cta-row">
+          <span>
+            <strong>새 아이디어를 검증해 볼까요?</strong>
+            <em>특허·논문·제품·수상작 근거와 공모전 심사 기준으로 판단해요.</em>
+          </span>
+          <span className="bp-pill bp-pill-point">새 검증 시작 →</span>
+        </Link>
+
         {error && (
           <Callout
             tone="critical"
@@ -107,53 +102,39 @@ export function HomePage() {
             linkProps={{ children: "다시 시도", onClick: () => void load() }}
           />
         )}
+
         {items === null ? (
           <VStack gap="x3">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} radius="16" height="84px" width="full" />
+              <Skeleton key={i} radius="16" height="99px" width="full" />
             ))}
           </VStack>
-        ) : items.length === 0 && !error ? (
-          <Card>
-            <EmptyState
-              title="아직 검증한 아이디어가 없어요"
-              description="아이디어 설명과 공모전 요강을 입력하면 유사 사례와 모의 평가 결과를 받아볼 수 있어요."
-              action={
-                <ActionButton variant="brandSolid" onClick={() => navigate("/new")}>
-                  첫 검증 시작하기
-                </ActionButton>
-              }
-            />
-          </Card>
+        ) : shown.length === 0 && !error ? (
+          <div className="bp-empty">
+            <strong>{filter === "all" ? "아직 검증한 아이디어가 없어요" : "이 상태의 검증이 없어요"}</strong>
+            <span>아이디어 설명과 공모전 요강을 넣으면 유사 사례와 모의 평가 결과를 받아볼 수 있어요.</span>
+          </div>
         ) : (
-          <VStack as="ul" gap="x3" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {items.map((item) => (
+          <ul className="bp-list">
+            {shown.map((item) => (
               <li key={item.assessment_id}>
-                <Link to={`/assessments/${item.assessment_id}`} className="bp-card-link">
-                  <Card>
-                    <HStack justify="space-between" align="center" gap="x3">
-                      <VStack gap="x1" minWidth="0" flexGrow={1}>
-                        <HStack gap="x2" align="center" minWidth="0">
-                          <Text textStyle="t5Bold" color="fg.neutral" maxLines={1}>
-                            {item.title}
-                          </Text>
-                          <Badge tone="neutral" variant="outline">
-                            v{item.version}
-                          </Badge>
-                        </HStack>
-                        <Text textStyle="t3Regular" color="fg.neutralSubtle">
-                          {formatDateTime(item.created_at)}
-                        </Text>
-                      </VStack>
-                      <StatusBadge status={item.status} />
-                    </HStack>
-                  </Card>
+                <Link to={`/assessments/${item.assessment_id}`} className="bp-item" data-status={item.status}>
+                  <span className="bp-item-txt">
+                    <span className="bp-cate">{STATUS_LABEL[item.status]}</span>
+                    <span className="bp-item-tit">
+                      {item.title}
+                      <span className="bp-ver">v{item.version}</span>
+                    </span>
+                  </span>
+                  <time className="bp-item-date" dateTime={item.created_at}>
+                    {formatDateTime(item.created_at)}
+                  </time>
                 </Link>
               </li>
             ))}
-          </VStack>
+          </ul>
         )}
-      </VStack>
-    </VStack>
+      </GrayBand>
+    </>
   );
 }
