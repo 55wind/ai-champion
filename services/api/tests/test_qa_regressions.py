@@ -292,3 +292,15 @@ def test_judge_profile_keeps_plain_domain():
                      expertise="노인 돌봄 정책", perspective="실제 수혜자가 쓸 수 있는지 확인한다")
     assert j.expertise == "노인 돌봄 정책"
     assert j.perspective == "실제 수혜자가 쓸 수 있는지 확인한다"
+
+
+def test_judge_profile_strips_trailing_years_and_cuts_on_word_boundary():
+    """배포 기록에서 발견: '창업 경력 10년'(숫자가 뒤), 40자에서 단어 중간 절단."""
+    j = JudgeProfile(judge_id="J1A", criterion="창의성", seat="A",
+                     expertise="사회적 약자를 위한 AI 서비스 기획 및 소셜 벤처 창업 경력 10년")
+    assert "10년" not in j.expertise and "경력" not in j.expertise
+    long = JudgeProfile(judge_id="J2B", criterion="확산성", seat="B",
+                        expertise="지자체 및 공공기관의 복지 정책 수립 및 공공 서비스 전국 확산 사업 전문가")
+    assert len(long.expertise) <= 40
+    assert not long.expertise.endswith((" 전", "및"))
+    assert long.expertise.split()[-1] in "지자체 및 공공기관의 복지 정책 수립 및 공공 서비스 전국 확산 사업 전문가".split()

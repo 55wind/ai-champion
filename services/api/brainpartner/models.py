@@ -171,6 +171,8 @@ class Judgment(Strict):
 # 가상의 경력·직함·소속·학위를 심사위원에 붙이지 않는다. 표시하는 것은 '어느 분야를 보는 심사인가'까지다.
 _CREDENTIAL_RE = re.compile(
     r"\d+\s*년\s*(?:이상\s*)?(?:경력|경험|근무|재직|종사)\S*"
+    r"|(?:경력|경험|근무|재직|종사)\s*\d+\s*년(?:\s*이상)?\S*"
+    r"|\d+\s*년\s*차"
     r"|(?:전|前|현|現)\s*\S{1,12}(?:대학교|대학|연구원|연구소|협회|재단|공사|공단|센터|본부|학회)"
     r"|\S{1,12}(?:대학교|대학|연구원|연구소|협회|재단|공사|공단|학회)\s*(?:출신|소속|재직|근무)?"
     r"|박사|석사|학사|교수|강사|변호사|변리사|회계사|감정평가사|기술사|기사 자격"
@@ -186,7 +188,12 @@ def strip_credentials(text: str, limit: int = 40) -> str:
     s = _CREDENTIAL_RE.sub(" ", text or "")
     s = re.sub(r"[()\[\]<>]", " ", s)
     s = re.sub(r"\s+", " ", s).strip(" ·,./-—|")
-    return s[:limit] if len(s) >= 2 else ""
+    if len(s) > limit:
+        # 단어 중간에서 자르지 않는다("확산 사업 전" 방지).
+        cut = s[:limit]
+        s = cut[: cut.rfind(" ")] if " " in cut else cut
+        s = re.sub(r"\s*(?:및|또는|과|와|,|·)$", "", s).strip()
+    return s if len(s) >= 2 else ""
 
 
 class JudgeProfile(Strict):
