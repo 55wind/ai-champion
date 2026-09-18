@@ -65,6 +65,7 @@ class IdeaInput(Strict):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=20, max_length=20000)
     optional_file: str | None = None  # object_uri (gs://... 또는 local://...)
+    optional_file_name: str | None = Field(default=None, max_length=255)  # 사용자가 올린 원래 파일 이름(표시용)
     reference_date: datetime | None = None  # 아이디어 기준 시점 (§7.4-4)
     team_context: str | None = Field(default=None, max_length=4000)  # 일정·예산·역량
 
@@ -72,6 +73,7 @@ class IdeaInput(Strict):
 class ContestInput(Strict):
     url: HttpUrl | None = None
     file: str | None = None
+    file_name: str | None = Field(default=None, max_length=255)  # 원래 파일 이름(표시용). 저장 경로의 내부 ID를 보여주지 않는다.
 
 
 class AssessmentCreate(Strict):

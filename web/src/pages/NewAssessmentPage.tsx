@@ -39,7 +39,9 @@ interface FormState {
   scope: AnalysisScope[];
   /** 이전 버전에서 이어받은 파일 (새로 올리지 않으면 유지) */
   inheritedIdeaFile: string | null;
+  inheritedIdeaFileName: string | null;
   inheritedContestFile: string | null;
+  inheritedContestFileName: string | null;
 }
 
 const INITIAL: FormState = {
@@ -50,12 +52,15 @@ const INITIAL: FormState = {
   contestUrl: "",
   scope: [...SCOPE_ORDER],
   inheritedIdeaFile: null,
+  inheritedIdeaFileName: null,
   inheritedContestFile: null,
+  inheritedContestFileName: null,
 };
 
-function objectName(uri: string): string {
-  const last = uri.split("/").pop() ?? uri;
-  return decodeURIComponent(last);
+/** 원래 이름이 없는 과거 기록은 저장 경로의 내부 ID 대신 확장자만 보여준다. */
+function fileLabel(uri: string): string {
+  const ext = uri.includes(".") ? uri.split(".").pop()?.toUpperCase() : "";
+  return ext ? `이전 버전 파일 (${ext})` : "이전 버전 파일";
 }
 
 export function NewAssessmentPage() {
@@ -91,7 +96,9 @@ export function NewAssessmentPage() {
           contestUrl: req.contest?.url ?? "",
           scope: req.analysis_scope?.length ? [...req.analysis_scope] : [...SCOPE_ORDER],
           inheritedIdeaFile: req.idea.optional_file ?? null,
+          inheritedIdeaFileName: req.idea.optional_file_name ?? null,
           inheritedContestFile: req.contest?.file ?? null,
+          inheritedContestFileName: req.contest?.file_name ?? null,
         });
       })
       .catch((e: unknown) => {
@@ -142,12 +149,14 @@ export function NewAssessmentPage() {
         title: form.title.trim(),
         description: form.description.trim(),
         optional_file: ideaUpload.objectUri ?? form.inheritedIdeaFile ?? null,
+        optional_file_name: ideaUpload.objectUri ? ideaUpload.fileName : form.inheritedIdeaFile ? form.inheritedIdeaFileName : null,
         reference_date: form.referenceDate ? `${form.referenceDate}T00:00:00Z` : null,
         team_context: form.teamContext.trim() || null,
       },
       contest: {
         url: form.contestUrl.trim() || null,
         file: contestUpload.objectUri ?? form.inheritedContestFile ?? null,
+        file_name: contestUpload.objectUri ? contestUpload.fileName : form.inheritedContestFile ? form.inheritedContestFileName : null,
       },
       analysis_scope: SCOPE_ORDER.filter((s) => form.scope.includes(s)),
       parent_assessment_id: parentId ?? null,
@@ -240,6 +249,7 @@ export function NewAssessmentPage() {
               <InheritedFile
                 label="아이디어 기획서 파일"
                 uri={form.inheritedIdeaFile}
+                name={form.inheritedIdeaFileName}
                 onRemove={() => set("inheritedIdeaFile", null)}
               />
             ) : (
@@ -295,6 +305,7 @@ export function NewAssessmentPage() {
               <InheritedFile
                 label="공모전 요강 파일"
                 uri={form.inheritedContestFile}
+                name={form.inheritedContestFileName}
                 onRemove={() => set("inheritedContestFile", null)}
               />
             ) : (
@@ -369,7 +380,17 @@ export function NewAssessmentPage() {
   );
 }
 
-function InheritedFile({ label, uri, onRemove }: { label: string; uri: string; onRemove: () => void }) {
+function InheritedFile({
+  label,
+  uri,
+  name,
+  onRemove,
+}: {
+  label: string;
+  uri: string;
+  name: string | null;
+  onRemove: () => void;
+}) {
   return (
     <VStack gap="x2">
       <Text textStyle="t4Medium" color="fg.neutral">
@@ -390,7 +411,7 @@ function InheritedFile({ label, uri, onRemove }: { label: string; uri: string; o
           </Box>
           <VStack minWidth="0">
             <Text textStyle="t3Medium" color="fg.neutral" maxLines={1}>
-              {objectName(uri)}
+              {name || fileLabel(uri)}
             </Text>
             <Text textStyle="t2Regular" color="fg.neutralSubtle">
               이전 버전 파일을 그대로 사용해요

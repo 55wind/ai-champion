@@ -304,3 +304,17 @@ def test_judge_profile_strips_trailing_years_and_cuts_on_word_boundary():
     assert len(long.expertise) <= 40
     assert not long.expertise.endswith((" 전", "및"))
     assert long.expertise.split()[-1] in "지자체 및 공공기관의 복지 정책 수립 및 공공 서비스 전국 확산 사업 전문가".split()
+
+
+# ---------- 업로드 파일 이름: 저장 경로의 내부 ID를 보여주지 않는다 ----------
+
+
+def test_uploaded_contest_shows_original_file_name_not_storage_id():
+    from brainpartner.pipeline import display_file_name
+
+    assert display_file_name("2026 공모전 요강.hwpx") == "2026 공모전 요강.hwpx"
+    assert display_file_name(r"C:\Users\me\요강.pdf") == "요강.pdf"
+    assert display_file_name(None) == ""
+    assert AssessmentCreate.model_validate(
+        {"idea": {"title": "t", "description": "x" * 30}, "contest": {"file": "gs://b/t/1a76fc6b.hwpx", "file_name": "요강.hwpx"}}
+    ).contest.file_name == "요강.hwpx"

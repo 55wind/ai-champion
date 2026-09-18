@@ -91,6 +91,13 @@ function JudgeReviewItem({
   );
 }
 
+const STORAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]+$/i;
+
+/** 업로드 파일은 원래 이름만 보여준다. 과거 기록에 남은 저장 경로의 내부 ID는 숨긴다. */
+function sourceTitle(s: ContestSource): string {
+  return s.kind === "upload" && STORAGE_ID.test(s.title ?? "") ? "" : (s.title ?? "");
+}
+
 function ContestSources({ spec }: { spec: RubricSpec }) {
   const sources = spec.sources ?? [];
   if (sources.length === 0) return null;
@@ -104,7 +111,7 @@ function ContestSources({ spec }: { spec: RubricSpec }) {
           <HStack key={i} gap="x2" align="center" justify="space-between" wrap>
             <VStack gap="x0_5" minWidth="0" flexGrow={1}>
               <Text textStyle="t3Medium" color={s.status === "used" ? "fg.neutral" : "fg.neutralSubtle"}>
-                {SOURCE_KIND_LABEL[s.kind]} {s.title ? `· ${s.title}` : ""}
+                {SOURCE_KIND_LABEL[s.kind]} {sourceTitle(s) ? `· ${sourceTitle(s)}` : ""}
               </Text>
               {s.note && (
                 <Text textStyle="t2Regular" color="fg.neutralSubtle">

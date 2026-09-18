@@ -90,7 +90,7 @@ export function IdeaSpecSection({ assessment }: { assessment: Assessment }) {
             </KeyValue>
             <KeyValue label="기준 시점">{formatDate(req.idea.reference_date)}</KeyValue>
             <KeyValue label="팀 상황">{req.idea.team_context || "-"}</KeyValue>
-            <KeyValue label="기획서 파일">{req.idea.optional_file ? "첨부됨" : "-"}</KeyValue>
+            <KeyValue label="기획서 파일">{req.idea.optional_file ? req.idea.optional_file_name || "첨부됨" : "-"}</KeyValue>
             <KeyValue label="공모전 URL">
               {req.contest?.url ? (
                 <a className="bp-link" href={req.contest.url} target="_blank" rel="noopener noreferrer">
@@ -100,7 +100,7 @@ export function IdeaSpecSection({ assessment }: { assessment: Assessment }) {
                 "-"
               )}
             </KeyValue>
-            <KeyValue label="요강 파일">{req.contest?.file ? "첨부됨" : "-"}</KeyValue>
+            <KeyValue label="요강 파일">{req.contest?.file ? req.contest.file_name || "첨부됨" : "-"}</KeyValue>
             <KeyValue label="분석 범위">
               <HStack as="span" gap="x1" wrap>
                 {(req.analysis_scope ?? []).map((s) => (

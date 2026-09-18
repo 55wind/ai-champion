@@ -62,6 +62,12 @@ HIGH_STAKE_AXES = set(AXIS_SOURCES)
 CONSERVATIVE_ORDER = ["conflicting", "search_incomplete", "insufficient_evidence", "possible", "confirmed"]
 
 
+def display_file_name(name: str | None) -> str:
+    """사용자가 올린 원래 파일 이름만 보여준다. 없으면 빈 문자열(저장 경로의 내부 ID는 노출하지 않음)."""
+    base = (name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return base[:120]
+
+
 class LeaseHeld(RuntimeError):
     """다른 실행이 임대를 보유 중. Pub/Sub가 나중에 재전달하도록 non-2xx로 응답한다."""
 
@@ -180,7 +186,7 @@ class Pipeline:
                     spec = self.parser.parse_bytes(data, name)
                     docs["contest_source"] = req.contest.file
                     docs["contest_text"] = spec.markdown[:120000]
-                    docs["contest_sources"] = [ContestSource(url=req.contest.file, kind="upload", title=name, parser=spec.parser).model_dump()]
+                    docs["contest_sources"] = [ContestSource(url=req.contest.file, kind="upload", title=display_file_name(req.contest.file_name), parser=spec.parser).model_dump()]
                     docs["warnings"] += spec.warnings
                     self._audit(a, "validate", "contest_parsed", spec.parser)
                 else:

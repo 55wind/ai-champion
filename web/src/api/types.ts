@@ -21,6 +21,7 @@ export interface IdeaInput {
   title: string; // 1..200
   description: string; // 20..20000
   optional_file?: string | null; // object_uri
+  optional_file_name?: string | null; // 원래 파일 이름(표시용)
   reference_date?: IsoDateTime | null;
   team_context?: string | null; // <= 4000
 }
@@ -28,6 +29,7 @@ export interface IdeaInput {
 export interface ContestInput {
   url?: string | null;
   file?: string | null;
+  file_name?: string | null; // 원래 파일 이름(표시용)
 }
 
 export interface AssessmentCreate {
