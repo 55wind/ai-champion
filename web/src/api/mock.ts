@@ -9,7 +9,12 @@ import type {
   CriterionEvaluation,
   Evidence,
   HealthResponse,
+  IdeaAxisKey,
   Judgment,
+  SandboxBlock,
+  SandboxItem,
+  SandboxRequest,
+  SandboxResult,
   StageProgress,
   UploadSignRequest,
   UploadSignResponse,
@@ -748,4 +753,134 @@ export async function getReportMarkdown(id: string): Promise<string> {
     "",
   ];
   return lines.join("\n");
+}
+
+// ---------- 요소별 겹침 (sandbox.py와 같은 계산, 임베딩은 문자 bi-gram 해시) ----------
+
+const SANDBOX_AXES: IdeaAxisKey[] = ["problem", "users", "mechanism", "technology", "claims"];
+
+function bigramVec(text: string): number[] {
+  const v = new Array<number>(256).fill(0);
+  const t = text.toLowerCase().replace(/\s+/g, "");
+  for (let i = 0; i < t.length - 1; i++) {
+    let h = 0;
+    for (const ch of t.slice(i, i + 2)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    v[h % 256] += 1;
+  }
+  return v;
+}
+
+function cos(a: number[], b: number[]): number {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+function shares(w: Record<string, number>, ids: string[]) {
+  const total = ids.reduce((acc, i) => acc + w[i], 0);
+  if (total <= 0) return [];
+  return ids
+    .filter((i) => w[i] > 0)
+    .map((i) => ({ block_id: i, share: Math.round((w[i] / total) * 1000) / 1000 }))
+    .sort((x, y) => y.share - x.share);
+}
+
+function sandbox(id: string, body: SandboxRequest): SandboxResult {
+  const a = store.get(id);
+  if (!a) notFound();
+  if (!a.idea_spec || (a.status !== "completed" && a.status !== "withheld")) {
+    throw new ApiError(409, "검증이 끝난 뒤에 볼 수 있습니다.");
+  }
+  const spec = a.idea_spec;
+  const states = new Map(body.blocks.map((b) => [b.id, b]));
+  const blocks: SandboxBlock[] = [];
+  for (const axis of SANDBOX_AXES) {
+    const value = spec[axis];
+    const list = Array.isArray(value) ? value : [value];
+    list.forEach((raw, i) => {
+      const text = (raw ?? "").trim();
+      if (!text) return;
+      const bid = `${axis}:${i}`;
+      const st = states.get(bid);
+      const edited = st?.text?.trim() && st.text.trim() !== text ? st.text.trim() : null;
+      blocks.push({ id: bid, axis, original_text: text, text: edited ?? text, enabled: st?.enabled ?? true, edited: !!edited });
+    });
+  }
+  const baseVec = Object.fromEntries(blocks.map((b) => [b.id, bigramVec(b.original_text)]));
+  const curVec = Object.fromEntries(blocks.map((b) => [b.id, b.edited ? bigramVec(b.text) : baseVec[b.id]]));
+  const allIds = blocks.map((b) => b.id);
+  for (const st of body.blocks) {
+    const text = st.text?.trim();
+    if (!st.id.startsWith("user:") || !text) continue;
+    blocks.push({ id: st.id, axis: st.axis ?? "technology", original_text: "", text, enabled: st.enabled, edited: false, added: true });
+    curVec[st.id] = bigramVec(text);
+  }
+  for (const b of blocks) {
+    const ax = states.get(b.id)?.axis;
+    if (ax) b.axis = ax;
+  }
+  const curIds = blocks.map((b) => b.id);
+  const enabledIds = blocks.filter((b) => b.enabled).map((b) => b.id);
+
+  const evs = a.evidence.map((e) => ({ e, v: bigramVec(`${e.title} ${e.supporting_span || e.snippet}`) }));
+  const sims0 = evs.map(({ v }) => Object.fromEntries(allIds.map((bid) => [bid, cos(baseVec[bid], v)])));
+  const flat = sims0.flatMap((row) => Object.values(row)).sort((x, y) => x - y);
+  const mid = flat.length ? (flat[(flat.length - 1) >> 1] + flat[flat.length >> 1]) / 2 : 0;
+
+  const items: SandboxItem[] = evs.map(({ e, v }, k) => {
+    const s0 = sims0[k];
+    const tauE = Math.min(mid, Math.max(...Object.values(s0), 0) - 0.02);
+    const w0 = Object.fromEntries(allIds.map((b) => [b, Math.max(0, s0[b] - tauE)]));
+    const w = Object.fromEntries(
+      curIds.map((b) => [b, Math.max(0, (curVec[b] === baseVec[b] ? s0[b] : cos(curVec[b], v)) - tauE)]),
+    );
+    const baseTotal = allIds.reduce((acc, b) => acc + w0[b], 0);
+    const retention = baseTotal > 0 ? enabledIds.reduce((acc, b) => acc + w[b], 0) / baseTotal : 0;
+    return {
+      evidence_id: e.evidence_id,
+      source_type: e.source_type,
+      title: e.title || e.source_identifier,
+      source_identifier: e.source_identifier,
+      url: e.url,
+      verification_status: e.verification_status,
+      retention: Math.round(retention * 1000) / 1000,
+      overlapping: retention >= 0.5,
+      contributions: shares(w, enabledIds),
+      baseline_contributions: shares(w0, allIds),
+    };
+  });
+  items.sort((x, y) => Number(y.overlapping) - Number(x.overlapping) || y.retention - x.retention);
+  const counts: SandboxResult["counts_by_type"] = {};
+  for (const it of items) {
+    const c = (counts[it.source_type] ??= [0, 0]);
+    c[0] += Number(it.overlapping);
+    c[1] += 1;
+  }
+  return {
+    assessment_id: id,
+    blocks,
+    items,
+    baseline_count: items.length,
+    count: items.filter((i) => i.overlapping).length,
+    counts_by_type: counts,
+    retain_ratio: 0.5,
+    embedded_texts: blocks.filter((b) => b.edited || b.added).length,
+    prepared_at: a.updated_at,
+    disclaimer:
+      "이미 찾은 사례만 임베딩 유사도로 다시 비교한 추정치예요. 새로 검색하거나 근거를 다시 검증하지 않으므로, 바뀐 구성과 새로 겹치는 사례는 나오지 않아요.",
+  };
+}
+
+export async function getBlockSandbox(id: string): Promise<SandboxResult> {
+  await delay(300);
+  return sandbox(id, { blocks: [] });
+}
+
+export async function runBlockSandbox(id: string, body: SandboxRequest): Promise<SandboxResult> {
+  await delay(120);
+  return sandbox(id, body);
 }

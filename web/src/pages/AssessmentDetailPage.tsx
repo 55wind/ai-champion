@@ -15,6 +15,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { deleteAssessment, getReportMarkdown } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { Assessment } from "../api/types";
+import { BlockSandboxSection } from "../components/assessment/BlockSandboxSection";
 import { EvidenceSection } from "../components/assessment/EvidenceSection";
 import { IdeaSpecSection } from "../components/assessment/IdeaSpecSection";
 import { ImprovementsSection } from "../components/assessment/ImprovementsSection";
@@ -48,6 +49,7 @@ import { isInProgress, useAssessment } from "../lib/useAssessment";
 const TABS = [
   { value: "structure", label: "아이디어 구조표" },
   { value: "evidence", label: "유사 사례" },
+  { value: "sandbox", label: "요소별 겹침" },
   { value: "judgments", label: "출처별 판단" },
   { value: "rubric", label: "공모전 모의 평가" },
   { value: "uncertainty", label: "불확실성" },
@@ -262,6 +264,9 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
             </ChipTabs.Content>
             <ChipTabs.Content value="evidence">
               <EvidenceSection evidence={a.evidence} />
+            </ChipTabs.Content>
+            <ChipTabs.Content value="sandbox">
+              {tab === "sandbox" && <BlockSandboxSection assessment={a} />}
             </ChipTabs.Content>
             <ChipTabs.Content value="judgments">
               <JudgmentsSection judgments={a.judgments} evidence={a.evidence} />

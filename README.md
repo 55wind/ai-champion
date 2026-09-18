@@ -15,6 +15,7 @@ services/api/      FastAPI (Python 3.11) — Cloud Run API(BP_ROLE=api) / Worker
     search/          KIPRIS Plus · OpenAlex · Google 검색 그라운딩(제품·해외 특허·수상작)
     rerank.py        중복 제거 → BM25 + 임베딩 RRF → (선택) Vertex AI Ranking API
     verify.py        §7.4 근거 게이트 규칙 엔진
+    sandbox.py       요소별 겹침 재계산(검색 없음)
     disagreement.py  §7.3 복수 평가자 불일치 측정
     documents.py     KORDOC(HWP·HWPX) / Document AI(PDF·OOXML) / 로컬 폴백, 공모전 URL 수집(SSRF 차단)
     store.py         Firestore(gcp) / 파일(local)
@@ -65,6 +66,14 @@ PROJECT_ID=project-997c0b43-cf4f-49ad-932 bash infra/deploy.sh all   # parser �
 - 클라우드 E2E: `python scripts/e2e_cloud.py <API_URL> <FIREBASE_WEB_API_KEY> [요강파일]` — 2026-09-15 기준 1건 약 6분(검색·재검색 2라운드 포함).
 - 로그인: Identity Platform 이메일/비밀번호. Google 로그인은 콘솔에서 제공업체를 켠 뒤 `VITE_ENABLE_GOOGLE_SIGNIN=true`.
 - KIPRIS 키 등록: `printf '%s' "$KEY" | gcloud secrets versions add kipris-api-key --data-file=-` (키가 없으면 국내 특허 검색은 `skipped`로 표시된다).
+
+## 요소별 겹침
+
+결과 화면의 `요소별 겹침` 탭. 구조표 항목(문제·사용자·방식·기술·차별점)이 엔트리식 블록으로 나온다. 조각을 다른 줄로 옮기거나 꾸러미로 빼고, 줄을 떼어 놓거나 다시 붙이고, 새 조각을 만들 수 있다. '아이디어' 머리 블록에 붙은 줄의 조각만 계산에 들어간다. 조작은 사용자가 하고 시스템은 대안을 제안하지 않는다(§4.2).
+
+검색은 다시 하지 않는다. 리포트 단계에서 항목·근거 임베딩을 `block_vectors` 산출물로 저장하고, 이력 저장(pgvector)도 같은 근거 벡터를 쓴다. 문구를 바꾸거나 새로 만든 조각만 새로 임베딩한다. 계산식은 `sandbox.py` 모듈 설명 참조. 결과는 추정치이며, 공식 판단은 `이대로 다시 검증`으로 새 버전을 돌려 얻는다.
+
+`GET /v1/assessments/{id}/block-sandbox`, `POST …/block-sandbox` `{"blocks":[{"id":"technology:0","enabled":false},{"id":"users:0","text":"고령자"},{"id":"user:1","text":"음성 안내","axis":"technology"}]}`
 
 ## 판단 원칙 (코드에서 강제하는 것)
 

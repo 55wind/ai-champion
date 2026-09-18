@@ -72,6 +72,9 @@ def test_full_pipeline_completes_with_verified_evidence(tmp_path):
     assert all(j.score is None for j in out.judgments)
     assert any("1년 6개월" in n for n in out.uncertainty_notes)
     assert out.report_uri and storage.root.joinpath(out.report_uri.removeprefix("local://")).exists()
+    # 요소별 겹침용 임베딩을 저장한다
+    vecs = store.get_artifact(out.assessment_id, "block_vectors")
+    assert vecs and vecs["blocks"] and set(vecs["evidence"]) == {e.evidence_id for e in out.evidence}
 
 
 def test_pipeline_is_idempotent_on_redelivery(tmp_path):

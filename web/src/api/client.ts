@@ -8,6 +8,8 @@ import type {
   AssessmentSummary,
   HealthResponse,
   ListResponse,
+  SandboxRequest,
+  SandboxResult,
   UploadPurpose,
   UploadSignRequest,
   UploadSignResponse,
@@ -119,6 +121,21 @@ export async function getReportMarkdown(id: string): Promise<string> {
   if (env.useMock) return (await loadMock()).getReportMarkdown(id);
   const res = await request(`/v1/assessments/${encodeURIComponent(id)}/report.md`);
   return res.text();
+}
+
+/** 요소별 겹침: 처음 구성 */
+export async function getBlockSandbox(id: string): Promise<SandboxResult> {
+  if (env.useMock) return (await loadMock()).getBlockSandbox(id);
+  return json(`/v1/assessments/${encodeURIComponent(id)}/block-sandbox`);
+}
+
+/** 요소별 겹침: 바꾼 구성으로 다시 계산 */
+export async function runBlockSandbox(id: string, body: SandboxRequest): Promise<SandboxResult> {
+  if (env.useMock) return (await loadMock()).runBlockSandbox(id, body);
+  return json(`/v1/assessments/${encodeURIComponent(id)}/block-sandbox`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export async function signUpload(body: UploadSignRequest): Promise<UploadSignResponse> {

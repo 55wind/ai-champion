@@ -278,3 +278,64 @@ export interface ListResponse<T> {
 export interface ApiErrorBody {
   detail: string | Record<string, unknown> | unknown[];
 }
+
+// ---------- 요소별 겹침 (services/api/brainpartner/sandbox.py) ----------
+
+export type IdeaAxisKey = "problem" | "mechanism" | "technology" | "users" | "claims";
+
+export interface SandboxBlockState {
+  id: string;
+  enabled: boolean;
+  /** 바꾼 문구, 또는 사용자가 추가한 조각(id "user:N")의 문구 (<= 300자) */
+  text?: string | null;
+  /** 다른 줄로 옮긴 경우. 계산에는 영향 없음 */
+  axis?: IdeaAxisKey | null;
+}
+
+export interface SandboxRequest {
+  blocks: SandboxBlockState[];
+}
+
+export interface SandboxBlock {
+  id: string;
+  axis: IdeaAxisKey;
+  original_text: string;
+  text: string;
+  enabled: boolean;
+  edited: boolean;
+  added?: boolean;
+}
+
+export interface BlockContribution {
+  block_id: string;
+  /** 0~1 */
+  share: number;
+}
+
+export interface SandboxItem {
+  evidence_id: string;
+  source_type: SourceType;
+  title: string;
+  source_identifier: string;
+  url: string;
+  verification_status: VerificationStatus;
+  /** 처음 구성 대비 겹침 정도 */
+  retention: number;
+  overlapping: boolean;
+  contributions: BlockContribution[];
+  baseline_contributions: BlockContribution[];
+}
+
+export interface SandboxResult {
+  assessment_id: string;
+  blocks: SandboxBlock[];
+  items: SandboxItem[];
+  baseline_count: number;
+  count: number;
+  /** source_type -> [현재, 기준] */
+  counts_by_type: Partial<Record<SourceType, [number, number]>>;
+  retain_ratio: number;
+  embedded_texts: number;
+  prepared_at: string;
+  disclaimer: string;
+}

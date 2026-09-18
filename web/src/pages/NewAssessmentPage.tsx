@@ -1,6 +1,6 @@
 import { ActionButton, Box, HStack, Icon, PrefixIcon, Skeleton, Text, VStack } from "@seed-design/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { createAssessment, getAssessment } from "../api/client";
 import type { AnalysisScope, AssessmentCreate } from "../api/types";
 import { Card, SectionHeader } from "../components/common";
@@ -67,6 +67,12 @@ export function NewAssessmentPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const parentId = params.get("parent");
+  // 요소별 겹침 탭에서 넘어온 설명
+  const location = useLocation();
+  const sandboxDraft =
+    parentId && typeof (location.state as { sandboxDraft?: unknown } | null)?.sandboxDraft === "string"
+      ? ((location.state as { sandboxDraft: string }).sandboxDraft)
+      : null;
 
   const [form, setForm] = useState<FormState>(INITIAL);
   const [ideaUpload, setIdeaUpload] = useState<UploadState>(EMPTY_UPLOAD);
@@ -90,13 +96,14 @@ export function NewAssessmentPage() {
         setParentVersion(a.version);
         setForm({
           title: req.idea.title,
-          description: req.idea.description,
+          description: sandboxDraft ?? req.idea.description,
           referenceDate: req.idea.reference_date ? req.idea.reference_date.slice(0, 10) : "",
           teamContext: req.idea.team_context ?? "",
           contestUrl: req.contest?.url ?? "",
           scope: req.analysis_scope?.length ? [...req.analysis_scope] : [...SCOPE_ORDER],
-          inheritedIdeaFile: req.idea.optional_file ?? null,
-          inheritedIdeaFileName: req.idea.optional_file_name ?? null,
+          // 기획서 파일에는 끄기 전 구성이 들어 있으므로 넘기지 않는다.
+          inheritedIdeaFile: sandboxDraft ? null : (req.idea.optional_file ?? null),
+          inheritedIdeaFileName: sandboxDraft ? null : (req.idea.optional_file_name ?? null),
           inheritedContestFile: req.contest?.file ?? null,
           inheritedContestFileName: req.contest?.file_name ?? null,
         });
@@ -110,7 +117,7 @@ export function NewAssessmentPage() {
     return () => {
       cancelled = true;
     };
-  }, [parentId]);
+  }, [parentId, sandboxDraft]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -200,6 +207,14 @@ export function NewAssessmentPage() {
               : "이미 가진 아이디어를 그대로 적어 주세요. 브레인파트너는 아이디어를 새로 만들거나 고쳐 쓰지 않아요."}
           </Text>
         </VStack>
+
+        {sandboxDraft && !loadingParent && !parentError && (
+          <Callout
+            tone="informative"
+            prefixIcon={<IconInfoCircleFill />}
+            description="요소별 겹침에서 켜 둔 항목으로 설명을 채웠어요. 이전 기획서 파일은 빠져 있어요."
+          />
+        )}
 
         {parentError && (
           <Callout tone="critical" prefixIcon={<IconExclamationmarkCircleFill />} description={parentError} />

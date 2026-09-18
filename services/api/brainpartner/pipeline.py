@@ -38,6 +38,7 @@ from .models import (
     utcnow,
 )
 from .identity import DuplicateIndex, classify_source_type
+from . import sandbox
 from .rerank import dedupe, rerank
 from .report import render_markdown
 from .search.base import Candidate
@@ -753,16 +754,32 @@ class Pipeline:
         a.status = AssessmentStatus.withheld if withheld else AssessmentStatus.completed
         if self.store.claim_step(a.assessment_id, "report") or not a.report_uri:
             a.report_uri = self.storage.write_report(a.tenant_id, a.assessment_id, render_markdown(a))
-        self._record_history(a)
+        self._record_history(a, self._prepare_block_vectors(a))
         self._audit(a, "report", "done", a.status.value)
 
-    def _record_history(self, a: Assessment) -> None:
+    def _prepare_block_vectors(self, a: Assessment) -> dict[str, list[float]]:
+        """요소별 겹침용 임베딩 저장. 근거 벡터는 이력 저장에도 쓴다."""
+        try:
+            art, ev_vecs = sandbox.build_artifact(a, self.llm, sandbox.embedding_model_id(self.settings))
+            self.store.put_artifact(a.assessment_id, sandbox.ARTIFACT, art)
+            self._audit(a, "report", "block_vectors_saved", f"blocks={len(art['blocks'])} evidence={len(ev_vecs)}")
+            return ev_vecs
+        except Exception as e:
+            # 결과는 막지 않는다. 탭을 처음 열 때 다시 계산한다.
+            log.warning("block vectors failed: %s", type(e).__name__)
+            self._audit(a, "report", "block_vectors_failed", type(e).__name__)
+            return {}
+
+    def _record_history(self, a: Assessment, ev_vecs: dict[str, list[float]] | None = None) -> None:
         if self.history is None:
             return
         try:
-            texts = [f"{e.title} {e.supporting_span or e.snippet}"[:2000] for e in a.evidence]
-            vecs = self.llm.embed(texts) if texts else []
-            self.history.record(a, {e.evidence_id: v for e, v in zip(a.evidence, vecs)})
+            ev_vecs = dict(ev_vecs or {})
+            todo = [e for e in a.evidence if e.evidence_id not in ev_vecs]
+            if todo:
+                texts = [sandbox.evidence_text(e.title, e.supporting_span, e.snippet) for e in todo]
+                ev_vecs.update({e.evidence_id: v for e, v in zip(todo, self.llm.embed(texts))})
+            self.history.record(a, ev_vecs)
             self._audit(a, "report", "history_recorded", f"evidence={len(a.evidence)}")
         except Exception as e:
             # 이력 저장 실패가 사용자 결과를 막지 않도록 하되, 감사 로그에 남긴다.

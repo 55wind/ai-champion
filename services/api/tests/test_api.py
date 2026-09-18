@@ -90,3 +90,22 @@ def test_cannot_reference_other_tenant_file(client):
 def test_validation_rejects_short_description(client):
     r = client.post("/v1/assessments", json={"idea": {"title": "x", "description": "짧음"}}, headers={"X-Dev-User": "a"})
     assert r.status_code == 422
+
+
+def test_block_sandbox_endpoint(client):
+    h = {"X-Dev-User": "alice"}
+    aid = client.post("/v1/assessments", json={"idea": IDEA, "analysis_scope": ["patent"]}, headers=h).json()["assessment_id"]
+    _wait(client, aid, h)
+    base = client.get(f"/v1/assessments/{aid}/block-sandbox", headers=h)
+    assert base.status_code == 200, base.text
+    body = base.json()
+    assert body["blocks"] and body["count"] == body["baseline_count"]
+    assert "추정치" in body["disclaimer"]
+    first = body["blocks"][0]["id"]
+    r = client.post(f"/v1/assessments/{aid}/block-sandbox", json={"blocks": [{"id": first, "enabled": False}]}, headers=h)
+    assert r.status_code == 200
+    assert next(b for b in r.json()["blocks"] if b["id"] == first)["enabled"] is False
+    # 다른 사용자는 존재 여부도 알 수 없다
+    assert client.get(f"/v1/assessments/{aid}/block-sandbox", headers={"X-Dev-User": "bob"}).status_code == 404
+    too_long = client.post(f"/v1/assessments/{aid}/block-sandbox", json={"blocks": [{"id": first, "text": "가" * 301}]}, headers=h)
+    assert too_long.status_code == 422

@@ -27,6 +27,7 @@ from .models import Assessment, AssessmentCreate
 from .pipeline import Pipeline
 from .queue import JobQueue, make_queue
 from .report import render_markdown
+from . import sandbox
 from .storage import LocalStorage, UploadRejected, make_storage, validate_upload
 from .store import make_store, summarize
 
@@ -165,6 +166,27 @@ def _mount_api(app: FastAPI) -> None:
     def report(assessment_id: str, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
         a = _owned(svc, assessment_id, p)
         return PlainTextResponse(render_markdown(a), media_type="text/markdown; charset=utf-8")
+
+    def _sandbox(svc: Services, a: Assessment, body: sandbox.SandboxRequest) -> sandbox.SandboxResult:
+        if a.status.value not in ("completed", "withheld"):
+            raise HTTPException(status.HTTP_409_CONFLICT, "검증이 끝난 뒤에 볼 수 있습니다.")
+        model = sandbox.embedding_model_id(svc.settings)
+        try:
+            art = sandbox.load_or_prepare(a, svc.store, svc.llm, model)
+            return sandbox.evaluate(a, art, body, svc.llm, model)
+        except sandbox.SandboxUnavailable as e:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+        except ValueError as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+
+    # 요소별 겹침. GET은 기준 구성, POST는 사용자가 바꾼 구성.
+    @app.get("/v1/assessments/{assessment_id}/block-sandbox", response_model=sandbox.SandboxResult)
+    def block_sandbox_baseline(assessment_id: str, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
+        return _sandbox(svc, _owned(svc, assessment_id, p), sandbox.SandboxRequest())
+
+    @app.post("/v1/assessments/{assessment_id}/block-sandbox", response_model=sandbox.SandboxResult)
+    def block_sandbox(assessment_id: str, body: sandbox.SandboxRequest, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
+        return _sandbox(svc, _owned(svc, assessment_id, p), body)
 
     @app.delete("/v1/assessments/{assessment_id}", status_code=204)
     def delete(assessment_id: str, p: Principal = Depends(get_principal), svc: Services = Depends(get_services)):
