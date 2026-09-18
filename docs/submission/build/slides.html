@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+  *{box-sizing:border-box;margin:0}
+  body{background:#e5e5e5;font-family:"Pretendard","Pretendard Variable","Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased}
+  .slide{width:1280px;height:720px;overflow:hidden;background:#fbfaf8;display:none}
+  .slide.on{display:flex}
+  .copy{width:440px;flex:none;padding:64px 0 56px 64px;display:flex;flex-direction:column}
+  .brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:#18181b}
+  .brand img{width:30px;height:30px;border-radius:8px}
+  h1{margin-top:auto;font-size:36px;line-height:1.32;font-weight:800;color:#18181b;letter-spacing:-.02em;word-break:keep-all}
+  h1 em{font-style:normal;color:#ea580c}
+  p.sub{margin-top:20px;font-size:16.5px;line-height:1.68;color:#52525b;word-break:keep-all}
+  .foot{margin-top:auto;font-size:13px;color:#a1a1aa}
+  .stage{flex:1;display:flex;align-items:center;justify-content:center;padding:36px 52px 36px 28px}
+  .frame{background:#f2f3f6;border-radius:18px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 14px 36px rgba(0,0,0,.08);display:flex;flex-direction:column;gap:10px}
+  .frame img{display:block}
+  .frame > img{border-radius:12px}
+  .group{background:#fff;border-radius:0 0 14px 14px;margin-top:-10px;display:flex;flex-direction:column;gap:8px}
+  .group img{border-radius:10px}
+</style></head><body>
+<script>
+// 조각: [파일, CSS 폭(=픽셀/2)]. group은 흰 카드 안에 들어가는 심사위원 행.
+const S=[
+ {id:'s0',h:'공모요강으로 <em>AI 심사위원단</em>을 꾸리고, 근거로 먼저 심사받는다',
+  sub:'공모전 링크와 아이디어만 넣으면 공식 심사기준으로 모의 평가하고, 특허·논문·제품 사례를 원문과 대조해 판단 근거를 보여줍니다.',
+  blocks:[['c_total.png',912],['c_crit.png',912],{group:[['c_jhead.png',870],['c_jA.png',870],['c_jB.png',870],['c_jC.png',870]]}]},
+ {id:'s1',h:'아이디어와 <em>공모전 링크</em>만 넣으면 시작',
+  sub:'기획서 파일(PDF·HWP·HWPX·DOCX·PPTX)을 그대로 올려도 됩니다. 요강 URL을 넣으면 공고 페이지의 첨부파일까지 찾아 읽습니다.',
+  blocks:[['c_idea.png',912],['c_contest.png',912]]},
+ {id:'s2',h:'AI가 <em>공모요강을 직접 읽고</em> 심사기준을 뽑습니다',
+  sub:'첨부된 HWP·HWPX·PDF 요강에서 심사항목과 배점을 찾아 원문 문구와 함께 정리합니다. 요강에 없는 항목은 만들지 않고, 배점이 없으면 추정하지 않습니다.',
+  blocks:[['c_rtitle.png',912],['c_k1.png',912],['c_k2.png',912],['c_k3.png',912],['c_k4.png',912]]},
+ {id:'s3',h:'배점이 큰 항목엔 <em>심사위원을 더</em> 배치합니다',
+  sub:'심사항목마다 2~3명의 AI 심사위원이 서로의 결과를 보지 않고 심사합니다. 점수 차가 크면 다시 심사하고, 남는 차이는 감추지 않고 공개합니다.',
+  blocks:[['c_crit.png',912],{group:[['c_jhead.png',870],['c_jA_full.png',870],['c_jB.png',870],['c_jC.png',870]]}]},
+ {id:'s4',h:'인용문은 <em>원문과 대조해</em> 통과한 것만 씁니다',
+  sub:'KIPRIS 특허·OpenAlex 논문·웹에서 유사 사례를 찾고, 인용 구간이 원문에 실제로 있는지, 링크가 열리는지, 공개일이 맞는지 확인합니다.',
+  blocks:[['c_evidence.png',912]]},
+ {id:'s5',h:'무엇을 채우면 되는지 <em>우선순위</em>로 알려줍니다',
+  sub:'아이디어를 대신 써주지 않습니다. 판단 근거에서 비어 있는 부분과 제출 전에 확인할 항목만 순서대로 정리합니다.',
+  blocks:[['c_improve.png',912]]},
+];
+const H={ 'c_total.png':107,'c_crit.png':163,'c_jhead.png':30,'c_jA.png':56,'c_jB.png':72,'c_jC.png':56,'c_jA_full.png':207,
+  'c_idea.png':450,'c_contest.png':185,'c_rubric_top.png':431,'c_rtitle.png':47,'c_k1.png':155,'c_k2.png':155,'c_k3.png':155,'c_k4.png':155,'c_evidence.png':489,'c_improve.png':525 };
+const MAXW=740,MAXH=620;
+for(const s of S){
+  const el=document.createElement('section');el.className='slide';el.id=s.id;
+  el.innerHTML=`<div class="copy"><div class="brand"><img src="logo.svg" alt="">브레인파트너</div><h1>${s.h}</h1><p class="sub">${s.sub}</p><div class="foot">근거 기반 아이디어 판단 · 공모전 사전평가</div></div><div class="stage"><div class="frame"></div></div>`;
+  let total=0,gaps=0;
+  for(const b of s.blocks){ if(b.group){total+=b.group.reduce((a,g)=>a+H[g[0]],0)+24;gaps+=(b.group.length-1)*8;} else total+=H[b[0]]; }
+  gaps+=(s.blocks.length-1)*10;
+  const k=Math.min(MAXW/912,(MAXH-gaps)/total);
+  const f=el.querySelector('.frame');
+  const img=([src,w])=>{const i=new Image();i.src=src;i.style.width=w*k+'px';return i;};
+  for(const b of s.blocks){
+    if(b.group){const g=document.createElement('div');g.className='group';g.style.padding=`${12*k}px ${21*k}px`;b.group.forEach(x=>g.appendChild(img(x)));f.appendChild(g);}
+    else f.appendChild(img(b));
+  }
+  document.body.appendChild(el);
+}
+function show(id){document.querySelectorAll('.slide').forEach(e=>e.classList.toggle('on',e.id===id))}
+show(location.hash.slice(1)||'s0');
+</script>
+</body></html>
