@@ -715,7 +715,7 @@ export function LandingPage() {
           <Sticker kind="burst" className="lp-spin" style={{ right: "8%", top: "12%" }} />
           <Sticker kind="face" className="lp-float" style={{ left: "10%", bottom: "12%", rotate: "-8deg" }} />
           <Sticker kind="tape" className="lp-float-slow" style={{ right: "6%", bottom: "14%", rotate: "6deg" }} />
-          <p className="lp-eyebrow">최신 화면으로 보는 결과 예시 · 예시 데이터</p>
+          <p className="lp-eyebrow">이렇게 검증 결과를 보여드려요</p>
           <h2 className="lp-result-title" aria-label="Pick up your result">
             {"Pick up your result".split(" ").map((w) => (
               <span key={w}>{w}&nbsp;</span>
