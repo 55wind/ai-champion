@@ -11,6 +11,7 @@ import Lenis from "lenis";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/context";
+import { env } from "../lib/env";
 import { Mascot } from "./Mascot";
 import { Sticker, type StickerKind } from "./Stickers";
 
@@ -105,7 +106,7 @@ export function LandingPage() {
   const lenisRef = useRef<Lenis | null>(null);
   const counterRef = useRef<HTMLSpanElement>(null);
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, demo, startDemo } = useAuth();
   const [motion] = useState(() => !reducedMotion());
   const [loading, setLoading] = useState(() => motion && !introSeen());
   const [active, setActive] = useState(0);
@@ -113,7 +114,12 @@ export function LandingPage() {
   const [stage, setStage] = useState(0);
   const [shot, setShot] = useState(0);
   const [paused, setPaused] = useState(false);
-  const startPath = user ? "/new" : "/login";
+  const startPath = user || demo ? "/new" : "/login";
+
+  const enterDemo = () => {
+    startDemo();
+    navigate("/checks");
+  };
 
   useEffect(() => {
     document.title = "브레인파트너 | 내 아이디어, 근거로 판단해요";
@@ -812,9 +818,24 @@ export function LandingPage() {
             Checking
           </h2>
           <p>아이디어 하나면 충분해요. 근거는 브레인파트너가 찾을게요.</p>
-          <button type="button" className="lp-btn lp-btn-dark lp-btn-lg" onClick={() => navigate(startPath)}>
-            내 아이디어 검증하기 →
-          </button>
+          {user || demo ? (
+            <button type="button" className="lp-btn lp-btn-dark lp-btn-lg" onClick={() => navigate(startPath)}>
+              내 아이디어 검증하기 →
+            </button>
+          ) : env.loginEnabled ? (
+            <div className="lp-cta-actions">
+              <button type="button" className="lp-btn lp-btn-dark lp-btn-lg" onClick={enterDemo}>
+                기능 둘러보기 →
+              </button>
+              <button type="button" className="lp-btn lp-btn-ghost lp-btn-lg" onClick={() => navigate("/login")}>
+                로그인하고 시작하기
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="lp-btn lp-btn-dark lp-btn-lg" onClick={enterDemo}>
+              기능 둘러보기 →
+            </button>
+          )}
         </section>
       </main>
 

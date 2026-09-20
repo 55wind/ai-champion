@@ -1,6 +1,7 @@
 import type { User } from "firebase/auth";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { env } from "../lib/env";
+import { beginDemoSession, endDemoSession, isDemoSession } from "../lib/demoSession";
 import { AuthContext, type AuthState, type AuthUser } from "./context";
 import {
   reloadCurrentUser,
@@ -12,7 +13,8 @@ import {
   subscribeFirebaseUser,
 } from "./firebase";
 
-const isDev = env.authMode === "dev" || env.useMock;
+const isDev = env.authMode === "dev";
+const firebaseEnabled = !isDev && env.loginEnabled;
 
 const DEV_USER: AuthUser = { uid: env.devUser, displayName: "개발 사용자", email: null, emailVerified: true };
 
@@ -24,13 +26,20 @@ function toAuthUser(fbUser: User | null): AuthUser | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(isDev ? DEV_USER : null);
-  const [loading, setLoading] = useState(!isDev);
+  const [loading, setLoading] = useState(firebaseEnabled);
+  const [demo, setDemo] = useState(() => !isDev && isDemoSession());
+
+  const leaveDemo = useCallback(() => {
+    endDemoSession();
+    setDemo(false);
+  }, []);
 
   useEffect(() => {
-    if (isDev) return;
+    if (!firebaseEnabled) return;
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
     subscribeFirebaseUser((fbUser) => {
+      if (fbUser) leaveDemo();
       setUser(toAuthUser(fbUser));
       setLoading(false);
     })
@@ -43,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [leaveDemo]);
 
   // 인증 메일을 누르고 앱으로 돌아오면(다른 탭/창 포함) 자동으로 토큰을 새로 받아 배너가 사라지게 한다.
   useEffect(() => {
@@ -78,36 +87,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthState>(
     () => ({
       mode: isDev ? "dev" : "firebase",
+      demo,
       loading,
       user,
+      startDemo: () => {
+        beginDemoSession();
+        setDemo(true);
+      },
       signIn: async () => {
-        if (isDev) return;
+        if (!firebaseEnabled) return;
+        leaveDemo();
         await signInWithGoogle();
       },
       signInWithEmail: async (email, password, createAccount) => {
-        if (isDev) return;
+        if (!firebaseEnabled) return;
+        leaveDemo();
         await signInWithEmailPassword(email, password, createAccount);
       },
       resetPassword: async (email) => {
-        if (isDev) return;
+        if (!firebaseEnabled) return;
+        leaveDemo();
         await sendResetEmail(email);
       },
       resendVerification: async () => {
-        if (isDev) return;
+        if (!firebaseEnabled) return;
         await resendVerificationEmail();
       },
       refreshUser: async () => {
-        if (isDev) return true;
+        if (!firebaseEnabled) return true;
         const next = toAuthUser(await reloadCurrentUser());
         setUser(next);
         return !!next?.emailVerified;
       },
       signOut: async () => {
-        if (isDev) return;
+        if (!firebaseEnabled) return;
         await signOutFirebase();
       },
     }),
-    [loading, user],
+    [demo, leaveDemo, loading, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1290,6 +1290,12 @@
   font-size: clamp(16px, 1.5vw, 20px);
   font-weight: 600;
 }
+.lp-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
 .lp-cta-mascot {
   width: clamp(130px, 14vw, 200px);
 }

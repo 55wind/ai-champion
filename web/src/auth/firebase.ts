@@ -56,7 +56,7 @@ export async function sendResetEmail(email: string): Promise<void> {
 
 /** 인증을 마치면 앱으로 돌아오게 한다. 돌아온 화면에서 토큰을 새로 받아 인증 상태를 반영한다. */
 function verificationSettings() {
-  return { url: `${window.location.origin}/?verified=1`, handleCodeInApp: false };
+  return { url: `${window.location.origin}/checks?verified=1`, handleCodeInApp: false };
 }
 
 export async function resendVerificationEmail(): Promise<void> {

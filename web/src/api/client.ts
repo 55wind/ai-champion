@@ -1,5 +1,6 @@
 import { getAuthHeaders } from "../auth/headers";
 import { env } from "../lib/env";
+import { isMockApiActive } from "../lib/demoSession";
 import { ApiError } from "./errors";
 import type {
   ApiErrorBody,
@@ -15,7 +16,7 @@ import type {
   UploadSignResponse,
 } from "./types";
 
-// 개발용 목은 VITE_USE_MOCK=true 일 때만 동적으로 불러온다.
+// 공개 체험 세션이나 로컬 목 개발 환경에서만 목 API를 동적으로 불러온다.
 const loadMock = () => import("./mock");
 
 function detailToMessage(detail: unknown, status: number): string {
@@ -86,52 +87,52 @@ export { ApiError };
 // ---------- 엔드포인트 ----------
 
 export async function getHealth(): Promise<HealthResponse> {
-  if (env.useMock) return (await loadMock()).getHealth();
+  if (isMockApiActive()) return (await loadMock()).getHealth();
   return json("/v1/health");
 }
 
 export async function listAssessments(): Promise<AssessmentSummary[]> {
-  if (env.useMock) return (await loadMock()).listAssessments();
+  if (isMockApiActive()) return (await loadMock()).listAssessments();
   return json<ListResponse<AssessmentSummary>>("/v1/assessments").then((r) => r.items);
 }
 
 export async function getAssessment(id: string): Promise<Assessment> {
-  if (env.useMock) return (await loadMock()).getAssessment(id);
+  if (isMockApiActive()) return (await loadMock()).getAssessment(id);
   return json(`/v1/assessments/${encodeURIComponent(id)}`);
 }
 
 export async function createAssessment(body: AssessmentCreate): Promise<Assessment> {
-  if (env.useMock) return (await loadMock()).createAssessment(body);
+  if (isMockApiActive()) return (await loadMock()).createAssessment(body);
   return json("/v1/assessments", { method: "POST", body: JSON.stringify(body) });
 }
 
 export async function deleteAssessment(id: string): Promise<void> {
-  if (env.useMock) return (await loadMock()).deleteAssessment(id);
+  if (isMockApiActive()) return (await loadMock()).deleteAssessment(id);
   await request(`/v1/assessments/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function listVersions(id: string): Promise<AssessmentSummary[]> {
-  if (env.useMock) return (await loadMock()).listVersions(id);
+  if (isMockApiActive()) return (await loadMock()).listVersions(id);
   return json<ListResponse<AssessmentSummary>>(
     `/v1/assessments/${encodeURIComponent(id)}/versions`,
   ).then((r) => r.items);
 }
 
 export async function getReportMarkdown(id: string): Promise<string> {
-  if (env.useMock) return (await loadMock()).getReportMarkdown(id);
+  if (isMockApiActive()) return (await loadMock()).getReportMarkdown(id);
   const res = await request(`/v1/assessments/${encodeURIComponent(id)}/report.md`);
   return res.text();
 }
 
 /** 요소별 겹침: 처음 구성 */
 export async function getBlockSandbox(id: string): Promise<SandboxResult> {
-  if (env.useMock) return (await loadMock()).getBlockSandbox(id);
+  if (isMockApiActive()) return (await loadMock()).getBlockSandbox(id);
   return json(`/v1/assessments/${encodeURIComponent(id)}/block-sandbox`);
 }
 
 /** 요소별 겹침: 바꾼 구성으로 다시 계산 */
 export async function runBlockSandbox(id: string, body: SandboxRequest): Promise<SandboxResult> {
-  if (env.useMock) return (await loadMock()).runBlockSandbox(id, body);
+  if (isMockApiActive()) return (await loadMock()).runBlockSandbox(id, body);
   return json(`/v1/assessments/${encodeURIComponent(id)}/block-sandbox`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -139,7 +140,7 @@ export async function runBlockSandbox(id: string, body: SandboxRequest): Promise
 }
 
 export async function signUpload(body: UploadSignRequest): Promise<UploadSignResponse> {
-  if (env.useMock) return (await loadMock()).signUpload(body);
+  if (isMockApiActive()) return (await loadMock()).signUpload(body);
   return json("/v1/uploads:sign", { method: "POST", body: JSON.stringify(body) });
 }
 
@@ -151,7 +152,7 @@ export async function uploadFile(file: File, purpose: UploadPurpose): Promise<st
     size: file.size,
     purpose,
   });
-  if (env.useMock) return signed.object_uri;
+  if (isMockApiActive()) return signed.object_uri;
 
   const headers: Record<string, string> = { ...signed.headers };
   // 로컬 저장소 모드처럼 API 서버 자체로 올리는 경우에만 인증 헤더를 붙인다.

@@ -70,7 +70,7 @@ function AssessmentDetailPage({ id }: { id: string }) {
           title="검증을 찾을 수 없어요"
           description="삭제되었거나 접근 권한이 없는 검증입니다."
           action={
-            <ActionButton variant="neutralWeak" onClick={() => navigate("/")}>
+            <ActionButton variant="neutralWeak" onClick={() => navigate("/checks")}>
               목록으로
             </ActionButton>
           }
@@ -144,7 +144,7 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
       await deleteAssessment(a.assessment_id);
       setDeleteOpen(false);
       toast("검증을 삭제했어요.");
-      navigate("/", { replace: true });
+      navigate("/checks", { replace: true });
     } catch (e) {
       setDeleting(false);
       setDeleteOpen(false);
@@ -163,7 +163,7 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
           요청 {formatDateTime(a.created_at)} · 갱신 {formatDateTime(a.updated_at)}
         </p>
         <div className="bp-view-actions">
-          <button type="button" className="bp-pill bp-pill-line" onClick={() => navigate("/")}>
+          <button type="button" className="bp-pill bp-pill-line" onClick={() => navigate("/checks")}>
             ← 목록
           </button>
           <button

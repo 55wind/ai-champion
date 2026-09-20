@@ -10,8 +10,11 @@ export interface AuthUser {
 
 export interface AuthState {
   mode: "dev" | "firebase";
+  /** 로그인 없이 예시 데이터로 기능을 확인하는 현재 탭의 공개 체험 세션 */
+  demo: boolean;
   loading: boolean;
   user: AuthUser | null;
+  startDemo: () => void;
   signIn: () => Promise<void>;
   signInWithEmail: (email: string, password: string, createAccount: boolean) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;

@@ -11,6 +11,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { SignInPage } from "./pages/SignInPage";
 import { Landing } from "./landing/Landing";
 import { useScrollToTop } from "./lib/useScrollToTop";
+import { env } from "./lib/env";
 
 function ScrollToTop() {
   useScrollToTop();
@@ -19,8 +20,9 @@ function ScrollToTop() {
 
 function LoginRoute() {
   const { loading, user } = useAuth();
+  if (!env.loginEnabled) return <Navigate to="/" replace />;
   if (loading) return null;
-  return user ? <Navigate to="/" replace /> : <SignInPage />;
+  return user ? <Navigate to="/checks" replace /> : <SignInPage />;
 }
 
 export default function App() {
@@ -30,7 +32,8 @@ export default function App() {
         <BrowserRouter>
           <ScrollToTop />
           <Routes>
-            <Route path="intro" element={<Landing />} />
+            <Route index element={<Landing />} />
+            <Route path="intro" element={<Navigate to="/" replace />} />
             <Route path="login" element={<LoginRoute />} />
             <Route
               element={
@@ -39,7 +42,7 @@ export default function App() {
                 </RequireAuth>
               }
             >
-              <Route index element={<HomePage />} />
+              <Route path="checks" element={<HomePage />} />
               <Route path="new" element={<NewAssessmentPage />} />
               <Route path="assessments/:id" element={<AssessmentDetailRoute />} />
               <Route path="*" element={<NotFoundPage />} />

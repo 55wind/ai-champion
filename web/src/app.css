@@ -571,6 +571,12 @@ a.bp-hit-title:hover {
   text-decoration: none;
   transition: color 0.3s, background-color 0.3s;
 }
+.bp-nav-button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
 .bp-nav-link:hover,
 .bp-nav-link.active {
   color: var(--bp-point-deep);

@@ -102,7 +102,7 @@ export function SignInPage() {
     <VStack as="main" minHeight="100dvh" justify="center" align="center" paddingX="x4" paddingY="x10">
       <Box width="full" maxWidth="420px">
         <Box mb="x3">
-          <Link to="/intro" className="bp-link">
+          <Link to="/" className="bp-link">
             ← 서비스 소개 보기
           </Link>
         </Box>

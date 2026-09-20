@@ -1,14 +1,25 @@
 import { VStack } from "@seed-design/react";
-import type { ReactNode } from "react";
-import { useLocation } from "react-router-dom";
-import { Landing } from "../landing/Landing";
+import { useEffect, type ReactNode } from "react";
 import { useAuth } from "../auth/context";
+import { env } from "../lib/env";
 import { SignInPage } from "../pages/SignInPage";
 import { ProgressCircle } from "./seed/progress-circle";
 
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { loading, user } = useAuth();
-  const { pathname } = useLocation();
+  const { demo, loading, user, startDemo } = useAuth();
+
+  useEffect(() => {
+    if (!env.loginEnabled && !demo) startDemo();
+  }, [demo, startDemo]);
+
+  if (demo) return <>{children}</>;
+  if (!env.loginEnabled) {
+    return (
+      <VStack align="center" justify="center" minHeight="100dvh">
+        <ProgressCircle tone="brand" aria-label="공개 체험 시작 중" />
+      </VStack>
+    );
+  }
   if (loading) {
     return (
       <VStack align="center" justify="center" minHeight="100dvh">
@@ -16,7 +27,6 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       </VStack>
     );
   }
-  // 로그인하지 않은 첫 방문은 소개 페이지, 그 밖의 경로는 로그인 화면
-  if (!user) return pathname === "/" ? <Landing /> : <SignInPage />;
+  if (!user) return <SignInPage />;
   return <>{children}</>;
 }

@@ -16,6 +16,8 @@ export const env = {
   authMode: resolveAuthMode(),
   devUser: (raw.VITE_DEV_USER as string | undefined) || "dev-user",
   useMock: raw.VITE_USE_MOCK === "true",
+  // 임시 공개 운영 중에는 false. 다시 인증을 열 때만 명시적으로 true로 설정한다.
+  loginEnabled: raw.VITE_ENABLE_LOGIN === "true",
   // Google 로그인은 Firebase 콘솔에서 제공업체를 켠 뒤에만 노출한다.
   googleSignIn: raw.VITE_ENABLE_GOOGLE_SIGNIN === "true",
   firebase: {

@@ -9,14 +9,22 @@ import { IconInfoCircleFill } from "./seed/icons";
 export const CONTENT_MAX_WIDTH = "940px";
 
 export function AppLayout() {
-  const { user, mode } = useAuth();
+  const { user, mode, demo } = useAuth();
+  const developmentMock = mode === "dev" && env.useMock;
 
   return (
     <>
       <SiteHeader />
-      {(env.useMock || (mode === "firebase" && user && !user.emailVerified)) && (
+      {(demo || developmentMock || (mode === "firebase" && user && !user.emailVerified)) && (
         <div className="bp-notices">
-          {env.useMock && (
+          {demo && (
+            <Callout
+              tone="informative"
+              prefixIcon={<IconInfoCircleFill />}
+              description="로그인 없이 모든 기능을 둘러보는 공개 체험 모드입니다. 표시되는 문헌·링크와 분석 결과는 예시이며, 입력 내용은 새로고침하면 초기화됩니다."
+            />
+          )}
+          {developmentMock && (
             <Callout
               tone="informative"
               prefixIcon={<IconInfoCircleFill />}

@@ -64,7 +64,8 @@ PROJECT_ID=project-997c0b43-cf4f-49ad-932 bash infra/deploy.sh all   # parser �
 - LLM 호출 위치는 `global`(Agent Platform). 모델: structure·critic `gemini-3.5-flash`, expand·grounding `gemini-3.5-flash-lite`, judge `gemini-2.5-pro`, fallback `gemini-2.5-flash`, embedding `gemini-embedding-2` (2026-09-15 호출 확인). `gemini-3.8-flash`는 dev 프로젝트에서 429와 지연이 잦아 기본값에서 뺐다.
 - 웹 배포는 `infra/hosting-deploy.mjs`가 gcloud 자격 증명으로 Firebase Hosting REST API를 호출한다(대화형 `firebase login` 불필요).
 - 클라우드 E2E: `python scripts/e2e_cloud.py <API_URL> <FIREBASE_WEB_API_KEY> [요강파일]` — 2026-09-15 기준 1건 약 6분(검색·재검색 2라운드 포함).
-- 로그인: Identity Platform 이메일/비밀번호. Google 로그인은 콘솔에서 제공업체를 켠 뒤 `VITE_ENABLE_GOOGLE_SIGNIN=true`.
+- 로그인은 현재 임시 비활성화 상태다. 다시 열 때 `VITE_ENABLE_LOGIN=true`로 빌드하면 Identity Platform 이메일/비밀번호 인증을 사용한다. Google 로그인은 콘솔에서 제공업체를 켠 뒤 `VITE_ENABLE_GOOGLE_SIGNIN=true`.
+- 웹 첫 화면은 서비스 소개이며, `기능 둘러보기`는 현재 탭에서만 목 데이터를 사용하는 공개 체험 세션을 시작한다. 로그인 사용자는 실제 API를 사용한다.
 - KIPRIS 키 등록: `printf '%s' "$KEY" | gcloud secrets versions add kipris-api-key --data-file=-` (키가 없으면 국내 특허 검색은 `skipped`로 표시된다).
 
 ## 요소별 겹침
