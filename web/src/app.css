@@ -6,10 +6,33 @@
   box-sizing: border-box;
 }
 
+/* 겹침 순서. 소개 페이지(landing.css)가 1~10 을 내부 레이어로 쓰므로 상단 바는 그 위에 둔다.
+   소개 페이지의 전면 오버레이(.lp-loader 60 · .lp-cursor 70 · .lp-skip 100)는 상단 바보다 위에 남는다. */
+:root {
+  --bp-z-header: 20;
+  --bp-z-overlay: 30; /* Seed Dialog·Sheet — 상단 바보다 위 */
+  --bp-z-drag: 40; /* 끌고 있는 조각은 항상 보이게 */
+  --bp-ring-turn: 0.45s; /* 링 회전 = 가운데 간판 교체 */
+}
+
 /* 소개 페이지와 같은 글꼴을 앱 화면에도 쓴다. */
 :root {
   --seed-font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
     "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+/* Seed Dialog·Sheet 는 기본 z-index 2 라 상단 바(20)에 가린다. 한 단계 위로 올린다.
+   Seed 스타일시트가 두 번 주입되어 우리 규칙 뒤에도 같은 선택자가 오므로,
+   클래스를 두 번 적어 특이도(0,2,0)로 이긴다. */
+.seed-dialog__positioner.seed-dialog__positioner,
+.seed-content-dialog__positioner.seed-content-dialog__positioner,
+.seed-action-sheet__positioner.seed-action-sheet__positioner,
+.seed-extended-action-sheet__positioner.seed-extended-action-sheet__positioner,
+.seed-menu-sheet__positioner.seed-menu-sheet__positioner,
+.seed-bottom-sheet__positioner.seed-bottom-sheet__positioner {
+  z-index: var(--bp-z-overlay);
+  --dialog-z-index: var(--bp-z-overlay);
+  --sheet-z-index: var(--bp-z-overlay);
 }
 
 html,
@@ -270,7 +293,7 @@ a {
 }
 .bp-ghost {
   position: fixed;
-  z-index: 10;
+  z-index: var(--bp-z-drag);
   pointer-events: none;
   display: flex;
   flex-direction: column;
@@ -509,7 +532,7 @@ a.bp-hit-title:hover {
 .bp-header {
   position: sticky;
   top: 0;
-  z-index: 1; /* Seed Dialog(z-index 2) 아래 */
+  z-index: var(--bp-z-header);
   padding-top: var(--seed-safe-area-top);
   background: color-mix(in srgb, var(--seed-color-bg-layer-default) 88%, transparent);
   backdrop-filter: blur(12px);
@@ -1100,11 +1123,12 @@ a.bp-hit-title:hover {
   background: var(--bp-point);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--bp-point) 20%, transparent);
 }
+/* 회전 시간은 가운데 간판이 바뀌는 시간(--bp-ring-turn)과 같아야 링과 간판이 함께 멈춘다. */
 .bp-ring-spin {
   position: absolute;
   inset: 0;
   transform: rotate(var(--rot));
-  transition: transform 0.75s cubic-bezier(0.34, 1.25, 0.64, 1);
+  transition: transform var(--bp-ring-turn) cubic-bezier(0.34, 1.25, 0.64, 1);
 }
 .bp-ring-item {
   position: absolute;
@@ -1122,7 +1146,7 @@ a.bp-hit-title:hover {
   cursor: pointer;
   transform: rotate(var(--a)) translateY(calc(var(--r) * -1)) rotate(calc((var(--a) + var(--rot)) * -1));
   transition:
-    transform 0.75s cubic-bezier(0.34, 1.25, 0.64, 1),
+    transform var(--bp-ring-turn) cubic-bezier(0.34, 1.25, 0.64, 1),
     color 0.3s;
 }
 .bp-ring[data-dragging] .bp-ring-spin,
@@ -1217,8 +1241,6 @@ a.bp-hit-title:hover {
 }
 .bp-ring-sign {
   display: grid;
-  justify-items: center;
-  gap: 6px;
   width: 100%;
   margin-top: -4px;
   padding: 12px 16px;
@@ -1229,6 +1251,20 @@ a.bp-hit-title:hover {
   text-align: center;
   box-shadow: 0 7px 0 var(--bp-point);
 }
+/* 제목과 설명이 따로 놀지 않도록 한 덩어리로 같이 바뀐다. 링 회전과 같은 시간을 쓴다.
+   투명도는 건드리지 않는다. 배경 탭처럼 애니메이션이 멈춘 상태에서 첫 프레임(opacity 0)에 갇히면
+   간판이 빈 검은 상자로 보이기 때문이다. 크기만 살짝 커지게 해도 바뀐 느낌은 충분히 난다. */
+.bp-ring-sign-in {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  animation: bp-sign-in var(--bp-ring-turn) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes bp-sign-in {
+  from {
+    transform: scale(0.88);
+  }
+}
 .bp-ring-sign strong {
   font-family: var(--bp-en);
   font-size: 23px;
@@ -1236,12 +1272,13 @@ a.bp-hit-title:hover {
   white-space: nowrap;
   color: var(--bp-point);
   text-shadow: 0 0 12px rgb(249 115 22 / 0.55);
-  animation: bp-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.bp-ring-sign span {
+.bp-ring-desc {
   font-size: 13px;
   line-height: 1.5;
   opacity: 0.85;
+  /* 설명이 한 줄인 섹션(버전 비교)에서도 간판 높이가 같아야 마스코트·간판이 위아래로 튀지 않는다. */
+  min-height: 3em;
 }
 .bp-ring-hint {
   margin: 0;
@@ -1306,8 +1343,10 @@ a.bp-hit-title:hover {
     font-size: 14px;
     letter-spacing: 0.04em;
   }
-  .bp-ring-sign span {
+  .bp-ring-desc {
     font-size: 11px;
+    /* 간판이 좁아져 설명이 세 줄까지 늘어난다. 가장 긴 설명 기준으로 자리를 잡아 둔다. */
+    min-height: 4.5em;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1315,14 +1354,14 @@ a.bp-hit-title:hover {
   .bp-ring-item,
   .bp-ring-item-in,
   .bp-ring-mascot,
-  .bp-ring-sign strong {
+  .bp-ring-sign-in {
     transition: none;
     animation: none;
   }
 }
 
 /* 소개와 작업 화면에서 동일한 메뉴를 유지한다. */
-.bp-header { z-index: 1; }
+.bp-header { z-index: var(--bp-z-header); }
 .bp-nav { align-items: center; }
 .bp-nav-link.active { background: #fff1e7; }
 .bp-nav .bp-pill.active { box-shadow: 0 0 0 3px #ffdcc4; }

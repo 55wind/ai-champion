@@ -1,9 +1,10 @@
 import { ActionButton, Box, HStack, Icon, Skeleton, Text, VStack } from "@seed-design/react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { createAssessment, getAssessment } from "../api/client";
 import type { AnalysisScope, AssessmentCreate } from "../api/types";
 import { FileUploadField, type UploadState } from "../components/FileUploadField";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Callout } from "../components/seed/callout";
 import { GrayBand, PageHero, PillTabs, Sheet } from "../components/SubPage";
 import {
@@ -64,6 +65,8 @@ function fileLabel(uri: string): string {
 }
 
 export function NewAssessmentPage() {
+  useDocumentTitle("새 검증");
+  const formRef = useRef<HTMLFormElement>(null);
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const parentId = params.get("parent");
@@ -85,6 +88,7 @@ export function NewAssessmentPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [activeSec, setActiveSec] = useState<SectionId>("sec-idea");
+  const [focusErrorRequest, setFocusErrorRequest] = useState(0);
 
   // 스크롤 위치에 맞춰 단계 탭을 켠다.
   useEffect(() => {
@@ -168,15 +172,28 @@ export function NewAssessmentPage() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  // 제출이 막히면 첫 번째로 잘못된 입력칸에 포커스를 옮긴다.
+  // 오류 안내는 aria-live 로 읽히지만, 포커스가 그대로면 어느 칸인지 찾아가야 한다.
+  // aria-invalid 는 이 렌더가 끝나야 붙으므로 렌더 뒤에 실행한다.
+  useEffect(() => {
+    if (focusErrorRequest === 0) return;
+    const root = formRef.current;
+    if (!root) return;
+    const target =
+      root.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root.querySelector<HTMLElement>(".bp-toggle input");
+    target?.focus({ preventScroll: true });
+  }, [focusErrorRequest]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitted(true);
     setSubmitError(null);
     if (hasErrors) {
-      // 첫 번째로 잘못된 구간으로 이동한다.
+      // 첫 번째로 잘못된 구간으로 이동하고, 그 구간의 첫 입력칸으로 포커스를 옮긴다.
       const first: SectionId =
         errors.title || errors.description ? "sec-idea" : errors.contestUrl ? "sec-contest" : "sec-scope";
       goSection(first);
+      setFocusErrorRequest((request) => request + 1);
       return;
     }
     if (uploading) return;
@@ -245,7 +262,7 @@ export function NewAssessmentPage() {
     <>
       {hero}
       <GrayBand>
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="bp-form">
+        <form ref={formRef} onSubmit={(e) => void handleSubmit(e)} noValidate className="bp-form">
           <PillTabs label="입력 단계" role="navigation" items={sections} value={activeSec} onChange={goSection} />
 
           {sandboxDraft && !parentError && (

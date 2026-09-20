@@ -31,8 +31,13 @@ import { Snackbar } from "../components/seed/snackbar";
 import { formatDateTime } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
 import { isInProgress, useAssessment } from "../lib/useAssessment";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 import { RESULT_SECTIONS as TABS } from "../lib/resultSections";
+
+// 링 항목(탭)과 결과 패널을 aria 로 잇기 위한 id
+const RESULT_PANEL_ID = "bp-result-panel";
+const resultTabId = (v: string) => `bp-result-tab-${v}`;
 
 type TabValue = (typeof TABS)[number]["value"];
 
@@ -53,6 +58,7 @@ export function AssessmentDetailRoute() {
 function AssessmentDetailPage({ id }: { id: string }) {
   const navigate = useNavigate();
   const { data, error, reload } = useAssessment(id);
+  useDocumentTitle(data?.request.idea.title);
 
   if (!data) {
     if (error) {
@@ -217,6 +223,8 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
             <>
               <TabRing
                 label="검증 결과 섹션"
+                panelId={RESULT_PANEL_ID}
+                tabId={resultTabId}
                 items={TABS.map((t) => ({ ...t, count: TAB_COUNT[t.value]?.(a) ?? null }))}
                 value={tab}
                 onChange={(v) => {
@@ -225,7 +233,13 @@ function Loaded({ assessment: a, pollError }: { assessment: Assessment; pollErro
                   setParams(next, { replace: true });
                 }}
               />
-              <div role="tabpanel" aria-label={TABS.find((t) => t.value === tab)?.label}>
+              <div
+                id={RESULT_PANEL_ID}
+                role="tabpanel"
+                aria-labelledby={resultTabId(tab)}
+                tabIndex={0}
+                className="bp-result-panel"
+              >
                 {tab === "structure" && <IdeaSpecSection assessment={a} />}
                 {tab === "evidence" && <EvidenceSection evidence={a.evidence} />}
                 {tab === "sandbox" && <BlockSandboxSection assessment={a} />}

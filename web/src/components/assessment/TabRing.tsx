@@ -21,11 +21,17 @@ export function TabRing<T extends string>({
   value,
   onChange,
   label,
+  panelId,
+  tabId,
 }: {
   items: RingItem<T>[];
   value: T;
   onChange: (v: T) => void;
   label: string;
+  /** 이 링이 여닫는 패널의 id. 스크린리더가 탭과 내용을 이어 읽는다. */
+  panelId: string;
+  /** 선택된 탭에 붙일 id. 패널이 aria-labelledby 로 가리킨다. */
+  tabId: (value: T) => string;
 }) {
   const n = items.length;
   const step = 360 / n;
@@ -160,6 +166,8 @@ export function TabRing<T extends string>({
               }}
               type="button"
               role="tab"
+              id={tabId(it.value)}
+              aria-controls={panelId}
               aria-selected={i === index}
               tabIndex={i === index ? 0 : -1}
               data-index={i}
@@ -183,8 +191,11 @@ export function TabRing<T extends string>({
         <div className="bp-ring-center">
           <Mascot className="bp-ring-mascot" hold={index % 2 ? "stamp" : "magnifier"} />
           <div className="bp-ring-sign" aria-live="polite">
-            <strong key={active.en}>{active.en}</strong>
-            <span>{active.desc}</span>
+            {/* aria-live 상자는 그대로 두고 안쪽만 갈아 끼운다. 상자째 다시 만들면 낭독이 끊긴다. */}
+            <span className="bp-ring-sign-in" key={active.value}>
+              <strong>{active.en}</strong>
+              <span className="bp-ring-desc">{active.desc}</span>
+            </span>
           </div>
         </div>
       </div>

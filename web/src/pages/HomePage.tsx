@@ -8,8 +8,13 @@ import { Callout } from "../components/seed/callout";
 import { IconExclamationmarkCircleFill } from "../components/seed/icons";
 import { formatDateTime } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 type Filter = "all" | "progress" | "completed" | "withheld" | "failed";
+
+// 상태 탭과 아래 목록을 aria 로 잇는다
+const LIST_PANEL_ID = "bp-check-list";
+const filterTabId = (v: Filter) => `bp-check-tab-${v}`;
 
 const FILTERS: { value: Filter; label: string; match: (s: AssessmentStatus) => boolean }[] = [
   { value: "all", label: "전체", match: () => true },
@@ -20,6 +25,7 @@ const FILTERS: { value: Filter; label: string; match: (s: AssessmentStatus) => b
 ];
 
 export function HomePage() {
+  useDocumentTitle("내 검증");
   const [items, setItems] = useState<AssessmentSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -83,6 +89,8 @@ export function HomePage() {
           }))}
           value={filter}
           onChange={setFilter}
+          panelId={LIST_PANEL_ID}
+          tabId={filterTabId}
         />
 
         <Link to="/new" className="bp-cta-row">
@@ -103,6 +111,7 @@ export function HomePage() {
           />
         )}
 
+        <div id={LIST_PANEL_ID} role="tabpanel" aria-labelledby={filterTabId(filter)}>
         {items === null ? (
           <VStack gap="x3">
             {[0, 1, 2].map((i) => (
@@ -134,6 +143,7 @@ export function HomePage() {
             ))}
           </ul>
         )}
+        </div>
       </GrayBand>
     </>
   );

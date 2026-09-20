@@ -40,7 +40,10 @@ export const CheckboxGroup = React.forwardRef<HTMLDivElement, CheckboxGroupProps
             <SeedFieldset.Label weight={labelWeight} id={labelId}>
               {label}
               {showRequiredIndicator && <SeedFieldset.RequiredIndicator />}
-              {indicator && <SeedFieldset.IndicatorText>{indicator}</SeedFieldset.IndicatorText>}
+              {/* 라벨 안의 "선택" 배지는 눈으로만 읽는 표시다(접근명 오염 방지). */}
+              {indicator && (
+                <SeedFieldset.IndicatorText aria-hidden="true">{indicator}</SeedFieldset.IndicatorText>
+              )}
             </SeedFieldset.Label>
           </SeedFieldset.Header>
         )}

@@ -1,5 +1,6 @@
 import { Badge, Box, HStack, SuffixIcon, Text, VStack } from "@seed-design/react";
 import type { Evidence, SourceType } from "../../api/types";
+import { env } from "../../lib/env";
 import { formatDate, formatDateTime, isSafeHttpUrl } from "../../lib/format";
 import {
   ACCESS_STATUS_LABEL,
@@ -22,6 +23,17 @@ export function VerificationBadge({ status }: { status: Evidence["verification_s
 }
 
 export function ExternalLink({ href, children }: { href: string; children: React.ReactNode }) {
+  // 체험 모드의 근거 주소는 example.com 예시값이라 열면 빈 페이지가 뜬다.
+  // 링크처럼 보이지 않게 두고, 왜 못 여는지 함께 알린다.
+  if (env.useMock) {
+    return (
+      <Text as="span" textStyle="t3Regular" color="fg.neutralSubtle">
+        {children}
+        <span aria-hidden> (예시)</span>
+        <span className="bp-sr">체험 모드의 예시 주소라 실제 문서로 이어지지 않아요.</span>
+      </Text>
+    );
+  }
   if (!isSafeHttpUrl(href)) {
     return (
       <Text textStyle="t3Regular" color="fg.neutralSubtle">

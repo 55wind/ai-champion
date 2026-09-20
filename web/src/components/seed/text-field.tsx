@@ -85,7 +85,10 @@ export const TextField = React.forwardRef<HTMLDivElement, TextFieldProps>(
             <SeedField.Label weight={labelWeight}>
               {label}
               {showRequiredIndicator && <SeedField.RequiredIndicator />}
-              {indicator && <SeedField.IndicatorText>{indicator}</SeedField.IndicatorText>}
+              {/* 라벨 안의 "선택" 배지는 눈으로만 읽는 표시다. 접근명에 붙으면 "…URL선택"처럼 동작으로 들린다. */}
+              {indicator && (
+                <SeedField.IndicatorText aria-hidden="true">{indicator}</SeedField.IndicatorText>
+              )}
             </SeedField.Label>
           </SeedField.Header>
         )}

@@ -1,7 +1,9 @@
 import { useNavigate } from "react-router-dom";
 import { GrayBand, PageHero } from "../components/SubPage";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 export function NotFoundPage() {
+  useDocumentTitle("페이지를 찾을 수 없어요");
   const navigate = useNavigate();
   return (
     <>

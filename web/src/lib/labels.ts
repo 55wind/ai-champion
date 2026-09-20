@@ -71,8 +71,10 @@ export const RUBRIC_DESCRIPTION: Record<JudgmentLabel, string> = {
   search_incomplete: "검색이 완전하지 않아 판단이 제한됐어요.",
 };
 
+// '소수 첫째 자리에서 반올림'은 첫째 자리를 없애 정수로 만든다는 뜻이라 15가 된다.
+// 실제 구현(pipeline.py _aggregate_score)은 소수 둘째 자리에서 올림 반올림(ROUND_HALF_UP)해 첫째 자리까지 남긴다.
 export const SCORE_POLICY_TEXT =
-  "항목 점수는 심사위원 점수의 산술 평균을 소수 첫째 자리에서 반올림한 값이에요(예: 15와 15.5 → 15.3).";
+  "항목 점수는 심사위원 점수의 산술 평균을 소수 둘째 자리에서 반올림해 첫째 자리까지 보여 줘요(예: 15와 15.5의 평균 15.25 → 15.3).";
 
 export const JUDGMENT_LABEL_ORDER: JudgmentLabel[] = [
   "confirmed",

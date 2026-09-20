@@ -102,7 +102,7 @@ def render_markdown(a: Assessment) -> str:
         if not weighted:
             lines += ["공식 배점이 확인되지 않아 비가중 체크리스트로 제시합니다.", ""]
         if weighted:
-            lines += ["점수는 심사위원 점수의 산술 평균을 소수 첫째 자리에서 반올림했습니다(0.05 이상 올림).", ""]
+            lines += ["점수는 심사위원 점수의 산술 평균을 소수 둘째 자리에서 반올림해 첫째 자리까지 표시했습니다(0.05 이상 올림).", ""]
         lines += ["| 심사항목 | 배점 | 점수 | 근거 충실도 |", "|---|---|---|---|"]
         for r in a.rubric_evaluation:
             w = f"{r.weight:g}" if r.weight else "-"

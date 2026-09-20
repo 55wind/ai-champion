@@ -51,7 +51,10 @@ export const AttachmentField = ({
         <SeedField.Header>
           <SeedField.Label>
             {label}
-            {indicator && <SeedField.IndicatorText>{indicator}</SeedField.IndicatorText>}
+            {/* 라벨 안의 "선택" 배지는 눈으로만 읽는 표시다(접근명 오염 방지). */}
+            {indicator && (
+              <SeedField.IndicatorText aria-hidden="true">{indicator}</SeedField.IndicatorText>
+            )}
           </SeedField.Label>
         </SeedField.Header>
       )}

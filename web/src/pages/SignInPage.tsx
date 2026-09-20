@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth/context";
 import { BrandLogo } from "../components/BrandLogo";
 import { Card } from "../components/common";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Callout } from "../components/seed/callout";
 import { IconCheckmarkCircleFill, IconExclamationmarkCircleFill } from "../components/seed/icons";
 import { TextField, TextFieldInput } from "../components/seed/text-field";
@@ -38,6 +39,7 @@ const TITLES: Record<Mode, string> = {
 };
 
 export function SignInPage() {
+  useDocumentTitle("로그인");
   const { signIn, signInWithEmail, resetPassword } = useAuth();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");

@@ -2,6 +2,18 @@
 // 식별자·URL 은 모두 예시 값이며 실제 문헌이 아니다.
 
 import { ApiError } from "./errors";
+import {
+  axisText,
+  COVERAGE_STATUS_LABEL,
+  JUDGMENT_DESCRIPTION,
+  JUDGMENT_LABEL,
+  judgmentLabelText,
+  RUBRIC_LABEL,
+  SCORE_POLICY_TEXT,
+  SOURCE_TYPE_LONG_LABEL,
+  STATUS_LABEL,
+  VERIFICATION_LABEL,
+} from "../lib/labels";
 import type {
   Assessment,
   AssessmentCreate,
@@ -737,22 +749,148 @@ export async function getReportMarkdown(id: string): Promise<string> {
   await delay();
   const a = store.get(id);
   if (!a) notFound();
-  const lines = [
-    `# 브레인파트너 검증 리포트 — ${a.request.idea.title} (v${a.version})`,
+  return renderReportMarkdown(a);
+}
+
+/**
+ * 체험 모드 리포트. services/api/brainpartner/report.py 의 render_markdown 과 같은 구성·같은 한글 용어를 쓴다.
+ * 화면에는 한글 라벨을 보여 주면서 리포트에만 내부 영문 값을 내보내지 않도록, 라벨은 모두 lib/labels.ts 를 거친다.
+ */
+function renderReportMarkdown(a: Assessment): string {
+  const esc = (t: string | null | undefined) => (t ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
+  const dt = (iso: string) => new Date(iso).toLocaleString("ko-KR");
+  const L: string[] = [];
+  const idea = a.request.idea;
+
+  L.push(`# 브레인파트너 검증 리포트 — ${idea.title}`, "");
+  L.push(
+    `- 검증 ID: \`${a.assessment_id}\` (버전 ${a.version})`,
+    `- 상태: **${STATUS_LABEL[a.status]}**`,
+    `- 생성: ${dt(a.created_at)} / 갱신: ${dt(a.updated_at)}`,
     "",
-    "> 본 리포트는 개발용 목 데이터입니다. 법률 의견이 아니며 공모전 결과를 보장하지 않습니다.",
+    "> 이 리포트는 로그인 없이 둘러보는 **체험 모드**에서 만들어졌습니다. 문헌·링크와 분석 결과는 예시 데이터입니다.",
+    "> 실제 검증에서도 이 리포트는 아이디어 단계의 유사 사례 탐색과 중복 위험 스크리닝 결과이며, 특허의 신규성·진보성·침해 여부에 관한 법률 의견이나 실제 공모전 결과를 보장하지 않습니다.",
     "",
-    "## 출처별 판단",
-    ...a.judgments.map((j) => `- **${j.axis}**: ${j.label} — ${j.rationale}`),
+  );
+
+  const s = a.idea_spec;
+  L.push("## 1. 아이디어 구조표", "");
+  if (s) {
+    L.push(
+      "| 축 | 내용 |",
+      "|---|---|",
+      `| 해결하려는 문제 | ${esc(s.problem)} |`,
+      `| 해결 방식과 핵심 메커니즘 | ${esc(s.mechanism)} |`,
+      `| 기술 요소 | ${esc(s.technology.join(", "))} |`,
+      `| 대상 사용자 | ${esc(s.users.join(", "))} |`,
+      `| 주장하는 차별점 | ${esc(s.claims.join("; "))} |`,
+      "",
+    );
+    if (s.user_evidence?.length) {
+      L.push("**사용자 제공 근거** (외부에서 검증되지 않음)", "", ...s.user_evidence.map((u) => `- ${u}`), "");
+    }
+    if (s.missing_or_ambiguous.length) {
+      L.push("**모호하거나 빠진 정보**", "", ...s.missing_or_ambiguous.map((m) => `- ${m}`), "");
+    }
+  } else {
+    L.push("구조화 결과가 아직 없습니다.", "");
+  }
+
+  const evIndex = new Map(a.evidence.map((e, i) => [e.evidence_id, i + 1]));
+  L.push("## 2. 출처별 판단", "");
+  L.push(
+    "특허·시장·수상작 판단을 하나의 점수로 합치지 않고 축마다 따로 제시합니다.",
     "",
-    "## 공모전 모의 평가",
-    ...a.rubric_evaluation.map((c) => `- ${c.criterion}: ${c.score ?? "-"} / ${c.weight ?? "-"} (${c.label})`),
+    "| 판단 축 | 상태 | 근거 | 평가자 판단 |",
+    "|---|---|---|---|",
+  );
+  for (const j of a.judgments) {
+    const refs = j.evidence_ids.map((i) => evIndex.get(i)).filter(Boolean).map((n) => `[${n}]`).join(", ") || "-";
+    const evals =
+      Object.entries(j.evaluator_labels)
+        .map(([k, v]) => `${k}:${judgmentLabelText(v)}`)
+        .join(", ") || "-";
+    L.push(`| ${axisText(j.axis)} | ${JUDGMENT_LABEL[j.label]} | ${refs} | ${evals} |`);
+  }
+  L.push("");
+  for (const j of a.judgments) {
+    L.push(`**${axisText(j.axis)}** — ${JUDGMENT_LABEL[j.label]} (${JUDGMENT_DESCRIPTION[j.label]})`, "", j.rationale, "");
+    const counter = j.counterevidence_ids.map((i) => evIndex.get(i)).filter(Boolean).map((n) => `[${n}]`);
+    if (counter.length) L.push(`- 반대 근거: ${counter.join(", ")}`, "");
+  }
+
+  L.push("## 3. 유사 사례", "");
+  if (a.evidence.length === 0) {
+    L.push("관련성이 기준 이상인 유사 사례를 찾지 못했습니다. 이는 신규성을 의미하지 않습니다.", "");
+  }
+  a.evidence.forEach((e, i) => {
+    L.push(
+      `**[${i + 1}] ${e.title || e.source_identifier}** (${SOURCE_TYPE_LONG_LABEL[e.source_type]} · ${VERIFICATION_LABEL[e.verification_status]})`,
+      `- 식별자: \`${e.source_identifier}\` / 공개일: ${e.published_at ?? "미상"} / 수집: ${dt(e.retrieved_at)}`,
+      `- 원문: ${e.url}`,
+      `- 겹치는 축: ${e.overlapping_axes.map(axisText).join(", ") || "-"} / 다른 축: ${e.differing_axes.map(axisText).join(", ") || "-"}`,
+    );
+    if (e.classification_note) L.push(`- 유형 분류: ${e.classification_note} (수집 채널 ${e.source_name})`);
+    if (e.supporting_span) L.push(`- 인용: “${e.supporting_span}”`);
+    if (e.verification_failures.length) L.push(`- 검증 메모: ${e.verification_failures.join("; ")}`);
+    L.push("");
+  });
+
+  if (a.rubric_evaluation.length) {
+    const weighted = !!a.rubric_spec?.has_official_weights;
+    L.push("## 4. 공모전 모의 평가", "");
+    if (a.rubric_spec?.contest_title) L.push(`- 대상 공고: ${a.rubric_spec.contest_title}`, "");
+    L.push(weighted ? `${SCORE_POLICY_TEXT} 실제 심사 결과를 보장하지 않으며, 수상 가능성은 예측하지 않습니다.` : "공식 배점이 확인되지 않아 점수 없이 체크리스트로만 제시합니다.", "");
+    const withheld = a.rubric_evaluation.filter((r) => r.score === null).length;
+    if (withheld > 0) L.push(`근거 부족으로 채점을 보류한 항목이 ${withheld}개 있어 합계를 표시하지 않습니다.`, "");
+    L.push("| 심사항목 | 배점 | 점수 | 근거 충실도 |", "|---|---|---|---|");
+    for (const r of a.rubric_evaluation) {
+      L.push(
+        `| ${esc(r.criterion)} | ${r.weight ?? "-"} | ${r.score ?? "채점 보류"} | ${RUBRIC_LABEL[r.label]} |`,
+      );
+    }
+    L.push("");
+    const judges = new Map((a.judge_panel ?? []).map((j) => [j.judge_id, j]));
+    for (const r of a.rubric_evaluation) {
+      L.push(`**${r.criterion}**`);
+      if (r.quoted_text) L.push(`> ${r.quoted_text}`);
+      for (const rv of r.reviews ?? []) {
+        const j = judges.get(rv.judge_id);
+        const sc = rv.score !== null && r.weight ? `${rv.score}/${r.weight}` : RUBRIC_LABEL[rv.label];
+        L.push(`- ${j?.name ?? rv.judge_id}${j?.expertise ? ` (${j.expertise})` : ""} — ${sc}: ${rv.rationale}`);
+      }
+      L.push(...r.deductions.map((d) => `- 감점 근거: ${d}`), ...r.missing_evidence.map((m) => `- 부족한 증거: ${m}`), "");
+    }
+    if (a.rubric_spec?.submission_requirements.length) {
+      L.push("제출 요건: " + a.rubric_spec.submission_requirements.join("; "), "");
+    }
+  }
+
+  L.push("## 5. 보완 우선순위", "");
+  L.push("새 해결책이나 대체 아이디어를 제안하지 않고, 판단 근거에서 비어 있는 부분만 짚습니다.", "");
+  if (a.improvements.length === 0) L.push("보완이 필요한 항목이 없습니다.", "");
+  for (const it of a.improvements) {
+    L.push(`${it.priority}. **${it.target}** — ${it.gap} (확인 방법: ${it.verification})`);
+  }
+  L.push("");
+
+  L.push("## 6. 불확실성과 검색 범위", "");
+  L.push("| 소스 | 유형 | 상태 | 결과 수 | 검색 일시 | 질의 |", "|---|---|---|---|---|---|");
+  for (const c of a.coverage) {
+    const st = `${COVERAGE_STATUS_LABEL[c.status]}${c.error ? ` — ${esc(c.error)}` : ""}`;
+    L.push(
+      `| ${esc(c.source_name)} | ${SOURCE_TYPE_LONG_LABEL[c.source_type]} | ${st} | ${c.result_count} | ${dt(c.searched_at)} | ${esc(c.queries.join(" / "))} |`,
+    );
+  }
+  const d = a.disagreement;
+  L.push(
     "",
-    "## 유사 사례",
-    ...a.evidence.map((e) => `- [${e.source_type}] ${e.title} (${e.source_identifier}) ${e.url}`),
+    `- 평가자 충돌 수: ${d.label_conflicts} / 재평가 라운드: ${d.rounds} / 근거 겹침률: ${d.evidence_overlap === null ? "-" : d.evidence_overlap.toFixed(2)}`,
     "",
-  ];
-  return lines.join("\n");
+    ...a.uncertainty_notes.map((n) => `- ${n}`),
+  );
+
+  return L.join("\n") + "\n";
 }
 
 // ---------- 요소별 겹침 (sandbox.py와 같은 계산, 임베딩은 문자 bi-gram 해시) ----------
