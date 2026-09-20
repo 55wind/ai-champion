@@ -21,7 +21,7 @@ export function AppLayout() {
             <Callout
               tone="informative"
               prefixIcon={<IconInfoCircleFill />}
-              description="로그인 없이 모든 기능을 둘러보는 공개 체험 모드입니다. 표시되는 문헌·링크와 분석 결과는 예시이며, 입력 내용은 새로고침하면 초기화됩니다."
+              description="로그인 없이 모든 기능을 둘러보는 공개 체험 모드입니다. 입력 내용은 새로고침하면 초기화됩니다."
             />
           )}
           {developmentMock && (

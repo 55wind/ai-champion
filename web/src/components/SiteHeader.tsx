@@ -7,7 +7,12 @@ export function SiteHeader() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const intro = pathname === "/" || pathname === "/intro";
-  const canUseApp = !!user || demo;
+  const publicAccess = !env.loginEnabled || (demo && !user);
+  const canUseApp = !!user || publicAccess;
+
+  const beginPublicSession = () => {
+    if (!user && !demo) startDemo();
+  };
 
   const enterDemo = () => {
     startDemo();
@@ -34,12 +39,13 @@ export function SiteHeader() {
             <>
               <Link
                 to="/checks"
+                onClick={beginPublicSession}
                 className={`bp-nav-link${pathname === "/checks" || pathname.startsWith("/assessments/") ? " active" : ""}`}
                 aria-current={pathname === "/checks" || pathname.startsWith("/assessments/") ? "page" : undefined}
               >
-                내 검증
+                {publicAccess ? "기능 둘러보기" : "내 검증"}
               </Link>
-              <NavLink to="/new" className="bp-pill bp-pill-point">
+              <NavLink to="/new" className="bp-pill bp-pill-point" onClick={beginPublicSession}>
                 + 새 검증
               </NavLink>
             </>
@@ -51,7 +57,7 @@ export function SiteHeader() {
         </nav>
         <div className="bp-header-actions">
           {user && <span className="bp-user">{user.displayName ?? user.email ?? user.uid}</span>}
-          {demo && !user && <span className="bp-user">체험 사용자</span>}
+          {publicAccess && !user && <span className="bp-user">체험 사용자</span>}
           {env.loginEnabled && mode === "firebase" && user ? (
             <button type="button" className="bp-pill bp-pill-line" onClick={() => void handleSignOut()}>
               로그아웃

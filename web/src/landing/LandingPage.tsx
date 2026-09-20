@@ -93,22 +93,12 @@ const FAQ = [
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function introSeen(): boolean {
-  try {
-    return sessionStorage.getItem("bp-intro") === "1";
-  } catch {
-    return false;
-  }
-}
-
 export function LandingPage() {
   const root = useRef<HTMLDivElement>(null);
   const lenisRef = useRef<Lenis | null>(null);
-  const counterRef = useRef<HTMLSpanElement>(null);
   const navigate = useNavigate();
   const { user, demo, startDemo } = useAuth();
   const [motion] = useState(() => !reducedMotion());
-  const [loading, setLoading] = useState(() => motion && !introSeen());
   const [active, setActive] = useState(0);
   const [orbit, setOrbit] = useState(0);
   const [stage, setStage] = useState(0);
@@ -140,58 +130,6 @@ export function LandingPage() {
       lenisRef.current = null;
     };
   }, [motion]);
-
-  // 인트로 로더: 스티커가 붙고 숫자가 차오른 뒤, 막이 위로 걷힌다.
-  useLayoutEffect(() => {
-    if (!loading) return;
-    lenisRef.current?.stop();
-    const ctx = gsap.context(() => {
-      const count = { v: 0 };
-      const tl = gsap.timeline({
-        onComplete: () => {
-          try {
-            sessionStorage.setItem("bp-intro", "1");
-          } catch {
-            /* 저장하지 못해도 다음에 인트로를 한 번 더 볼 뿐이다 */
-          }
-          setLoading(false);
-          lenisRef.current?.start();
-        },
-      });
-      tl.from(".lp-loader .lp-sticker", {
-        scale: 0,
-        rotate: () => gsap.utils.random(-90, 90),
-        duration: 0.55,
-        ease: "back.out(2.2)",
-        stagger: { each: 0.07, from: "random" },
-      })
-        .from(".lp-loader-mark", { clipPath: "inset(0 100% 0 0)", duration: 1.1, ease: "power2.inOut" }, 0.2)
-        .to(
-          count,
-          {
-            v: 100,
-            duration: 1.8,
-            ease: "power2.inOut",
-            onUpdate: () => {
-              if (counterRef.current) counterRef.current.textContent = `${Math.round(count.v)}%`;
-            },
-          },
-          0.15,
-        )
-        .to(".lp-loader .lp-sticker", {
-          scale: 0,
-          rotate: "+=65",
-          duration: 0.35,
-          ease: "back.in(2)",
-          stagger: { each: 0.03, from: "edges" },
-        })
-        .to(".lp-loader-center", { y: -30, opacity: 0, duration: 0.3 }, "<")
-        .to(".lp-loader", { yPercent: -100, duration: 1, ease: "power4.inOut" }, "-=0.1")
-        .from(".lp-hero-copy > *", { y: 60, opacity: 0, duration: 0.8, ease: "power3.out", stagger: 0.08 }, "-=0.45")
-        .from(".lp-hero-mascot", { y: 120, scale: 0.8, duration: 1, ease: "back.out(1.6)" }, "<");
-    }, root);
-    return () => ctx.revert();
-  }, [loading]);
 
   // 스크롤 연출
   useLayoutEffect(() => {
@@ -443,27 +381,6 @@ export function LandingPage() {
       <a className="lp-skip" href="#lp-main">
         본문으로 건너뛰기
       </a>
-
-      {loading && (
-        <div className="lp-loader" aria-hidden>
-          <div className="lp-grid-paper" />
-          <Sticker kind="patent" style={{ left: "7%", top: "22%", rotate: "-12deg" }} />
-          <Sticker kind="face" style={{ left: "14%", top: "52%", rotate: "8deg" }} />
-          <Sticker kind="paper" style={{ left: "4%", top: "70%", rotate: "-6deg" }} />
-          <Sticker kind="burst" style={{ left: "28%", top: "66%", rotate: "10deg" }} />
-          <Sticker kind="bulb" style={{ right: "18%", top: "18%", rotate: "14deg" }} />
-          <Sticker kind="award" style={{ right: "7%", top: "38%", rotate: "-8deg" }} />
-          <Sticker kind="tape" style={{ right: "22%", top: "70%", rotate: "-10deg" }} />
-          <Sticker kind="evidence" style={{ right: "5%", top: "64%" }} />
-          <div className="lp-loader-center">
-            <p className="lp-loader-tag">✦ Evidence, not opinion ✦</p>
-            <p className="lp-loader-mark">BrainPartner</p>
-            <span ref={counterRef} className="lp-loader-count">
-              0%
-            </span>
-          </div>
-        </div>
-      )}
 
       <div className="lp-cursor" aria-hidden />
 

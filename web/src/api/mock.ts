@@ -560,31 +560,6 @@ function withheldAssessment(): Assessment {
   return a;
 }
 
-function failedAssessment(): Assessment {
-  const a = completedAssessment({
-    id: "mock-a4",
-    group: "mock-g3",
-    version: 1,
-    parent: null,
-    created: daysAgo(6),
-    title: "HWP 요강 파싱 테스트",
-  });
-  a.status = "failed";
-  a.error = "공모전 요강 파일(HWP)이 암호화되어 있어 파싱하지 못했습니다. 비암호화 파일이나 PDF로 다시 업로드해 주세요.";
-  a.stages = a.stages.map((s, i) =>
-    i === 0 ? s : i === 1 ? { ...s, status: "failed" } : { ...s, status: "pending", started_at: null, finished_at: null },
-  );
-  a.idea_spec = null;
-  a.rubric_spec = null;
-  a.coverage = [];
-  a.evidence = [];
-  a.judgments = [];
-  a.rubric_evaluation = [];
-  a.improvements = [];
-  a.uncertainty_notes = [];
-  return a;
-}
-
 // ---------- 인메모리 저장소 ----------
 
 interface Pending {
@@ -602,8 +577,6 @@ const pending = new Map<string, Pending>();
   store.set(v2.assessment_id, v2);
   const w = withheldAssessment();
   store.set(w.assessment_id, w);
-  const f = failedAssessment();
-  store.set(f.assessment_id, f);
 })();
 
 function advance(a: Assessment): Assessment {

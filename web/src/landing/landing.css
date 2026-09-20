@@ -175,47 +175,6 @@
   font-size: 18px;
 }
 
-/* ---------- 로더 ---------- */
-.lp-loader {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  overflow: hidden;
-  border-radius: 0 0 28px 28px;
-}
-.lp-loader-center {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  text-align: center;
-  color: var(--lp-cream);
-}
-.lp-loader-tag {
-  font-family: var(--lp-en);
-  font-size: clamp(11px, 1vw, 14px);
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  opacity: 0.9;
-}
-.lp-loader-mark {
-  font-family: var(--lp-script);
-  font-size: clamp(64px, 11vw, 168px);
-  line-height: 1.1;
-  padding: 0 0.15em;
-  text-shadow: 0 6px 0 rgb(0 0 0 / 0.12);
-  white-space: nowrap;
-  clip-path: inset(0 0 0 0);
-}
-.lp-loader-count {
-  display: inline-block;
-  font-family: var(--lp-en);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  font-size: 16px;
-}
-
 /* ---------- 머리글·섹션 점·커서 ---------- */
 .lp-header {
   position: fixed;

@@ -5,7 +5,7 @@ const LandingPage = lazy(() => import("./LandingPage"));
 
 export function Landing() {
   return (
-    <Suspense fallback={<div style={{ minHeight: "100dvh", background: "#F97316" }} />}>
+    <Suspense fallback={<div aria-hidden style={{ minHeight: "100dvh", background: "#FAFAF7" }} />}>
       <LandingPage />
     </Suspense>
   );
